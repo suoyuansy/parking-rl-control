@@ -1,0 +1,175 @@
+{
+  "sac_smoke": {
+    "algorithm": "sac",
+    "seed": 0,
+    "requested_steps": 1024,
+    "smoke": true,
+    "hyperparameters": {
+      "gamma": 0.995,
+      "learning_rate": 0.0003,
+      "policy_kwargs": {
+        "features_extractor_kwargs": {
+          "cnn_output_dim": 32
+        },
+        "net_arch": [
+          32
+        ]
+      },
+      "batch_size": 8,
+      "buffer_size": 256,
+      "learning_starts": 8,
+      "train_freq": 1,
+      "gradient_steps": 1,
+      "ent_coef": "auto"
+    },
+    "started_utc": "2026-12-03T07:04:51.924025+00:00",
+    "git_commit": "faab37872da850ea61bff0277f0c47b06211e382",
+    "source_dirty": false,
+    "status": "finished",
+    "versions": {
+      "torch": "2.15.0+cpu",
+      "numpy": "2.5.5",
+      "gymnasium": "1.4.0",
+      "stable-baselines3": "2.9.2",
+      "shapely": "2.2.0",
+      "pillow": "13.0.0",
+      "opencv-python": "5.1.0.95"
+    },
+    "initial_environment_steps": 0,
+    "device": "cpu",
+    "actual_environment_steps": 1024,
+    "additional_environment_steps": 1024,
+    "elapsed_seconds": 35.05012130000978,
+    "final_stage": "A"
+  },
+  "ppo_pilot": {
+    "algorithm": "ppo",
+    "seed": 0,
+    "requested_steps": 20000,
+    "smoke": false,
+    "hyperparameters": {
+      "gamma": 0.995,
+      "learning_rate": 0.0003,
+      "policy_kwargs": {
+        "features_extractor_kwargs": {
+          "cnn_output_dim": 128
+        },
+        "net_arch": [
+          128,
+          128
+        ]
+      },
+      "n_steps": 1024,
+      "batch_size": 128,
+      "n_epochs": 10,
+      "gae_lambda": 0.95,
+      "clip_range": 0.2,
+      "ent_coef": 0.01
+    },
+    "started_utc": "2026-12-03T07:18:00.339124+00:00",
+    "git_commit": "c06497d34d3d7f56f27f0a599b9c4fafb3d096d0",
+    "source_dirty": false,
+    "status": "finished",
+    "versions": {
+      "torch": "2.15.0+cpu",
+      "numpy": "2.5.5",
+      "gymnasium": "1.4.0",
+      "stable-baselines3": "2.9.2",
+      "shapely": "2.2.0",
+      "pillow": "13.0.0",
+      "opencv-python": "5.1.0.95"
+    },
+    "initial_environment_steps": 0,
+    "device": "cpu",
+    "actual_environment_steps": 20480,
+    "additional_environment_steps": 20480,
+    "elapsed_seconds": 300.2612892999896,
+    "final_stage": "A"
+  },
+  "sac_resume": {
+    "algorithm": "sac",
+    "seed": 0,
+    "requested_steps": 64,
+    "smoke": true,
+    "hyperparameters": {
+      "gamma": 0.995,
+      "learning_rate": 0.0003,
+      "policy_kwargs": {
+        "features_extractor_kwargs": {
+          "cnn_output_dim": 32
+        },
+        "net_arch": [
+          32
+        ]
+      },
+      "batch_size": 8,
+      "buffer_size": 256,
+      "learning_starts": 8,
+      "train_freq": 1,
+      "gradient_steps": 1,
+      "ent_coef": "auto"
+    },
+    "started_utc": "2026-12-03T07:28:16.859123+00:00",
+    "git_commit": "c06497d34d3d7f56f27f0a599b9c4fafb3d096d0",
+    "source_dirty": false,
+    "status": "finished",
+    "versions": {
+      "torch": "2.15.0+cpu",
+      "numpy": "2.5.5",
+      "gymnasium": "1.4.0",
+      "stable-baselines3": "2.9.2",
+      "shapely": "2.2.0",
+      "pillow": "13.0.0",
+      "opencv-python": "5.1.0.95"
+    },
+    "resumed_from_checkpoint": "model.zip",
+    "resume_reference": {
+      "run": "sac-smoke-002",
+      "checkpoint": "model.zip",
+      "checkpoint_sha256": "cbfcdd1456b51155ff09940e755f6fbf031b4f13432bc18cb085650b58e37c77",
+      "source_git_commit": "c06497d34d3d7f56f27f0a599b9c4fafb3d096d0",
+      "curriculum": {
+        "stage": "A",
+        "mix": false,
+        "streak": 0,
+        "best": -1.0
+      }
+    },
+    "replay_restored": false,
+    "replay_rewarmup_until_environment_step": 264,
+    "initial_environment_steps": 256,
+    "device": "cpu",
+    "actual_environment_steps": 320,
+    "additional_environment_steps": 64,
+    "elapsed_seconds": 5.2050556000031065,
+    "final_stage": "A"
+  },
+  "sac_evaluation": {
+    "episodes": 20,
+    "stage": "A",
+    "success_rate": 0.0,
+    "termination_counts": {
+      "scene_out_of_bounds": 20
+    },
+    "mean_position_error_m": 0.5540015178933001,
+    "max_state_violation": 0.0,
+    "max_world_violation_m": 0.004295039416781665,
+    "max_speed_violation_mps": 0.0,
+    "max_steering_violation_rad": 0.0,
+    "mean_prediction_ms": 2.686566943233782
+  },
+  "ppo_evaluation": {
+    "episodes": 20,
+    "stage": "A",
+    "success_rate": 0.0,
+    "termination_counts": {
+      "timeout": 20
+    },
+    "mean_position_error_m": 2.9691233024871058,
+    "max_state_violation": 4.440892098500626e-16,
+    "max_world_violation_m": 0.0,
+    "max_speed_violation_mps": 0.0,
+    "max_steering_violation_rad": 4.440892098500626e-16,
+    "mean_prediction_ms": 1.637161083490355
+  }
+}
