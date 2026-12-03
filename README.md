@@ -111,7 +111,7 @@ pip --version
 
 先确认终端在包含 `pyproject.toml` 的项目根目录，且环境已激活。
 
-命令约定：`python -m 模块名` 表示用当前 Python 运行该模块。确认 Conda 环境后，下面的安装和测试命令分别简写为 `pip`、`pytest`；项目启动继续使用 `python -m parking_rl`。
+命令约定：安装使用 `pip`，测试使用 `pytest`，项目使用 `parking-rl` 启动。以下命令均在激活后的 Conda 环境中执行。
 
 ```powershell
 pip install --upgrade pip
@@ -125,7 +125,7 @@ pip install -e ".[test]"
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
-`-e ".[test]"` 会安装项目及测试依赖，并让 `src/` 下的包能够通过模块命令运行。后续源码修改会直接生效，依赖发生变化时才需要重新安装。不要省略这一安装步骤。
+`-e ".[test]"` 会安装项目及测试依赖，并在当前环境中注册 `parking-rl` 命令。后续源码修改会直接生效；依赖或命令入口配置改变后，需要重新执行这条安装命令。若此前已安装过旧版项目，更新到此版本后也要执行一次，以生成新的命令入口。
 
 **第5步：验证依赖、GPU 和环境接口。**
 
@@ -133,8 +133,8 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip check
 python -c "import torch; print('torch:', torch.__version__); print('CUDA available:', torch.cuda.is_available()); print('device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
 pytest -q
-python -m parking_rl check-env
-python -m parking_rl --help
+parking-rl check-env
+parking-rl --help
 ```
 
 `pip check` 应报告无依赖冲突，测试应全部通过，`check-env` 应完成环境检查。GPU 版还应输出 `CUDA available: True` 和显卡名称；若为 False，先核对安装的 PyTorch、当前解释器和驱动，再开始 GPU 训练。旧 CPU 环境的测试基线为34项通过，不能直接当作这次 Conda 安装的验证结果。
@@ -142,29 +142,29 @@ python -m parking_rl --help
 **第6步：显示场景，再开始训练。**
 
 ```powershell
-python -m parking_rl demo --stage C --render
+parking-rl demo --stage C --render
 ```
 
 这是随机动作演示，用于确认窗口和场景能够打开。后续训练和评估命令见下文；每条命令都在已激活 `(parking-rl)` 的项目根目录终端中执行。
 
-**每次重新打开项目时：** 选择 `parking-rl` 解释器，在终端执行 `conda activate parking-rl`，然后运行需要的 `python -m parking_rl ...` 命令。环境和依赖只需首次创建安装，退出时可执行 `conda deactivate`。
+**每次重新打开项目时：** 选择 `parking-rl` 解释器，在终端执行 `conda activate parking-rl`，然后运行需要的 `parking-rl ...` 命令。环境只需创建一次，退出时可执行 `conda deactivate`。
 
-**本次 ImportError 的原因：** 直接运行 `src/parking_rl/__main__.py` 缺少相对导入需要的包上下文，请使用上面的模块入口命令。若出现 `No module named parking_rl`，先检查解释器并在项目根目录重新执行 `pip install -e ".[test]"`。
+**启动问题排查：** 直接运行 `src/parking_rl/__main__.py` 缺少相对导入需要的包上下文，请使用上面的 `parking-rl` 命令。若提示无法识别 `parking-rl`，或出现 `No module named parking_rl`，先确认已激活正确环境，再在项目根目录重新执行 `pip install -e ".[test]"`。
 
 ### 5.2 训练、恢复与评估
 
 SAC 和 PPO 共用默认配置。先分别执行小规模链路核对：
 
 ```powershell
-python -m parking_rl train --algorithm sac --steps 1024 --smoke --output output/runs/sac-smoke-001
-python -m parking_rl train --algorithm ppo --steps 1024 --smoke --output output/runs/ppo-smoke-001
+parking-rl train --algorithm sac --steps 1024 --smoke --output output/runs/sac-smoke-001
+parking-rl train --algorithm ppo --steps 1024 --smoke --output output/runs/ppo-smoke-001
 ```
 
 `--smoke` 使用较小网络和缓冲区，只验证算法更新、保存和恢复，不能与默认网络的正式成绩混用。默认参数试训练示例：
 
 ```powershell
-python -m parking_rl train --algorithm ppo --steps 20000 --render --output output/runs/ppo-pilot-001
-python -m parking_rl train --algorithm sac --steps 300000 --seed 0 --render --output output/runs/sac-seed0-001
+parking-rl train --algorithm ppo --steps 20000 --render --output output/runs/ppo-pilot-001
+parking-rl train --algorithm sac --steps 300000 --seed 0 --render --output output/runs/sac-seed0-001
 ```
 
 默认从阶段 A 开始，验证达到方案规定条件后再切换阶段。窗口中显示真实训练状态，关闭窗口或按 q 只结束展示，训练继续。输出目录必须是新目录，程序拒绝覆盖已有运行。
@@ -172,7 +172,7 @@ python -m parking_rl train --algorithm sac --steps 300000 --seed 0 --render --ou
 从既有权重继续训练到新目录：
 
 ```powershell
-python -m parking_rl train --algorithm sac --steps 1024 --smoke --resume output/runs/sac-smoke-001/model.zip --output output/runs/sac-smoke-resumed-001
+parking-rl train --algorithm sac --steps 1024 --smoke --resume output/runs/sac-smoke-001/model.zip --output output/runs/sac-smoke-resumed-001
 ```
 
 每个检查点同时保存 `.state.json`，包含文件哈希、课程阶段、混采标志和验证连续达标次数。恢复会核对算法、smoke模式、环境配置与文件哈希，并读取所选检查点的课程状态。此接口恢复模型权重、优化器与步数，不恢复经验回放和完整随机数流；SAC 会重新积累经验，不能将其称为逐步完全一致的断点续训。
@@ -180,8 +180,8 @@ python -m parking_rl train --algorithm sac --steps 1024 --smoke --resume output/
 独立评估使用模型旁的 `config.json`，默认在阶段 C 的固定初值集测试：
 
 ```powershell
-python -m parking_rl evaluate --algorithm sac --model output/runs/sac-smoke-001/model.zip --stage C --episodes 100 --output output/evaluation/sac-smoke-C-001
-python -m parking_rl evaluate --algorithm ppo --model output/runs/ppo-smoke-001/model.zip --stage A --episodes 20 --output output/evaluation/ppo-smoke-A-001
+parking-rl evaluate --algorithm sac --model output/runs/sac-smoke-001/model.zip --stage C --episodes 100 --output output/evaluation/sac-smoke-C-001
+parking-rl evaluate --algorithm ppo --model output/runs/ppo-smoke-001/model.zip --stage A --episodes 20 --output output/evaluation/ppo-smoke-A-001
 ```
 
 评估以原子方式创建新目录，保存模型文件/权重指纹、有效配置、明确初值、逐步轨迹CSV、逐回合JSON、汇总与第一回合图像。目录已存在时拒绝运行，包括空目录。显式配置若改变物理任务，须加 `--allow-config-change`，报告会标记配置偏差。PPO按完整rollout收集数据，实际步数可能略超请求值；以manifest中的实际步数为准。
@@ -193,8 +193,8 @@ python -m parking_rl evaluate --algorithm ppo --model output/runs/ppo-smoke-001/
 ### 5.3 场景展示
 
 ```powershell
-python -m parking_rl demo --stage C --render
-python -m parking_rl demo --stage A --image output/demo.png
+parking-rl demo --stage C --render
+parking-rl demo --stage A --image output/demo.png
 ```
 
 demo使用随机动作检查场景，不是已训练泊车策略。训练画面、独立评估和构造轨迹验证使用不同标签。
@@ -280,6 +280,7 @@ Conda 环境由 Conda 管理，不存放在项目根目录；`output/` 由运行
 - [Conda 环境创建与管理](https://docs.conda.io/projects/conda/en/latest/user-guide/tasks/manage-environments.html)
 - [VS Code Python 解释器选择](https://code.visualstudio.com/docs/python/environments)
 - [PyTorch 官方安装说明](https://pytorch.org/get-started/locally/)
+- [Python 项目命令入口](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#creating-executable-scripts)
 - [Gymnasium 自定义环境](https://gymnasium.farama.org/introduction/create_custom_env/)
 - [Stable-Baselines3 SAC](https://stable-baselines3.readthedocs.io/en/master/modules/sac.html)
 - [Stable-Baselines3 PPO](https://stable-baselines3.readthedocs.io/en/master/modules/ppo.html)

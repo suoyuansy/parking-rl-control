@@ -12,6 +12,9 @@ dependencies = [
   "shapely>=2,<3", "pillow>=10", "opencv-python>=4.8"
 ]
 
+[project.scripts]
+parking-rl = "parking_rl.__main__:main"
+
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
