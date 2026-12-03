@@ -1,0 +1,711 @@
+{
+  "kind": "constructed geometric reference, not learned policy",
+  "cases": 54,
+  "successes": 54,
+  "worst_position_error_m": 7.030298445566996e-07,
+  "minimum_clearance_m": 0.5767915227855234,
+  "results": [
+    {
+      "initial_state": [
+        4.2,
+        8.5,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.00000000000003,
+      "position_error_m": 1.3895646857855981e-07,
+      "clearance_m": 0.9332876957254317
+    },
+    {
+      "initial_state": [
+        -4.2,
+        8.5,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.00000000000003,
+      "position_error_m": 1.3895674917681414e-07,
+      "clearance_m": 0.9332876957251461
+    },
+    {
+      "initial_state": [
+        4.2,
+        8.5,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.700000000000024,
+      "position_error_m": 4.3888284640837647e-07,
+      "clearance_m": 0.8958369703243578
+    },
+    {
+      "initial_state": [
+        -4.2,
+        8.5,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.700000000000024,
+      "position_error_m": 4.388835975312981e-07,
+      "clearance_m": 0.8958369703239558
+    },
+    {
+      "initial_state": [
+        4.2,
+        8.5,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.200000000000017,
+      "position_error_m": 4.453621948736728e-07,
+      "clearance_m": 0.790783087172431
+    },
+    {
+      "initial_state": [
+        -4.2,
+        8.5,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.200000000000017,
+      "position_error_m": 4.453620771595378e-07,
+      "clearance_m": 0.7907830871724871
+    },
+    {
+      "initial_state": [
+        4.2,
+        8.9,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 3.94826589618864e-07,
+      "clearance_m": 0.9335211505396476
+    },
+    {
+      "initial_state": [
+        -4.2,
+        8.9,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 3.948268082297382e-07,
+      "clearance_m": 0.9335211505393609
+    },
+    {
+      "initial_state": [
+        4.2,
+        8.9,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.400000000000034,
+      "position_error_m": 4.691726599554174e-07,
+      "clearance_m": 0.937636211864176
+    },
+    {
+      "initial_state": [
+        -4.2,
+        8.9,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.400000000000034,
+      "position_error_m": 4.6917349024812593e-07,
+      "clearance_m": 0.9376362118647198
+    },
+    {
+      "initial_state": [
+        4.2,
+        8.9,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.900000000000027,
+      "position_error_m": 4.179452812816153e-07,
+      "clearance_m": 0.9148620687466082
+    },
+    {
+      "initial_state": [
+        -4.2,
+        8.9,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.900000000000027,
+      "position_error_m": 4.1794515440142586e-07,
+      "clearance_m": 0.914862068746671
+    },
+    {
+      "initial_state": [
+        4.2,
+        9.3,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.300000000000047,
+      "position_error_m": 2.388784010444868e-07,
+      "clearance_m": 0.9509382336988694
+    },
+    {
+      "initial_state": [
+        -4.2,
+        9.3,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.300000000000047,
+      "position_error_m": 2.3887871729346773e-07,
+      "clearance_m": 0.9509382336985677
+    },
+    {
+      "initial_state": [
+        4.2,
+        9.3,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.000000000000043,
+      "position_error_m": 5.456193182917682e-07,
+      "clearance_m": 0.9384637459255428
+    },
+    {
+      "initial_state": [
+        -4.2,
+        9.3,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.000000000000043,
+      "position_error_m": 5.456201565892384e-07,
+      "clearance_m": 0.9384637459260953
+    },
+    {
+      "initial_state": [
+        4.2,
+        9.3,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 4.1966477819636173e-07,
+      "clearance_m": 0.9421333086762281
+    },
+    {
+      "initial_state": [
+        -4.2,
+        9.3,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 4.1966465151803685e-07,
+      "clearance_m": 0.9421333086761603
+    },
+    {
+      "initial_state": [
+        4.5,
+        8.5,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.300000000000033,
+      "position_error_m": 2.7488887511120245e-07,
+      "clearance_m": 0.9148186588447921
+    },
+    {
+      "initial_state": [
+        -4.5,
+        8.5,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.300000000000033,
+      "position_error_m": 2.748884939503871e-07,
+      "clearance_m": 0.9148186588449425
+    },
+    {
+      "initial_state": [
+        4.5,
+        8.5,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.800000000000026,
+      "position_error_m": 2.145878129705291e-07,
+      "clearance_m": 0.8143224250329597
+    },
+    {
+      "initial_state": [
+        -4.5,
+        8.5,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.800000000000026,
+      "position_error_m": 2.1458881617479368e-07,
+      "clearance_m": 0.8143224250325313
+    },
+    {
+      "initial_state": [
+        4.5,
+        8.5,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.30000000000002,
+      "position_error_m": 5.154375163607033e-07,
+      "clearance_m": 0.6875872044058868
+    },
+    {
+      "initial_state": [
+        -4.5,
+        8.5,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.30000000000002,
+      "position_error_m": 5.154375169342422e-07,
+      "clearance_m": 0.6875872044058859
+    },
+    {
+      "initial_state": [
+        4.5,
+        8.9,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.000000000000043,
+      "position_error_m": 4.401159850366191e-07,
+      "clearance_m": 0.9368937984061289
+    },
+    {
+      "initial_state": [
+        -4.5,
+        8.9,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.000000000000043,
+      "position_error_m": 4.401156486257099e-07,
+      "clearance_m": 0.9368937984059319
+    },
+    {
+      "initial_state": [
+        4.5,
+        8.9,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.500000000000036,
+      "position_error_m": 4.3565467360070695e-07,
+      "clearance_m": 0.9316675237948489
+    },
+    {
+      "initial_state": [
+        -4.5,
+        8.9,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.500000000000036,
+      "position_error_m": 4.356554537704717e-07,
+      "clearance_m": 0.931667523794337
+    },
+    {
+      "initial_state": [
+        4.5,
+        8.9,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.00000000000003,
+      "position_error_m": 5.623289084401457e-07,
+      "clearance_m": 0.8358005027369886
+    },
+    {
+      "initial_state": [
+        -4.5,
+        8.9,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.00000000000003,
+      "position_error_m": 5.62328910685684e-07,
+      "clearance_m": 0.8358005027369889
+    },
+    {
+      "initial_state": [
+        4.5,
+        9.3,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.60000000000005,
+      "position_error_m": 4.0184188836515725e-07,
+      "clearance_m": 0.939472637813888
+    },
+    {
+      "initial_state": [
+        -4.5,
+        9.3,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.60000000000005,
+      "position_error_m": 4.0184149753291547e-07,
+      "clearance_m": 0.9394726378136873
+    },
+    {
+      "initial_state": [
+        4.5,
+        9.3,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.100000000000044,
+      "position_error_m": 2.906931107198246e-07,
+      "clearance_m": 0.9410635136178392
+    },
+    {
+      "initial_state": [
+        -4.5,
+        9.3,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.100000000000044,
+      "position_error_m": 2.9069421460578955e-07,
+      "clearance_m": 0.9410635136184691
+    },
+    {
+      "initial_state": [
+        4.5,
+        9.3,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 3.9857998948124847e-07,
+      "clearance_m": 0.939025182605245
+    },
+    {
+      "initial_state": [
+        -4.5,
+        9.3,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 3.985799906330247e-07,
+      "clearance_m": 0.9390251826052449
+    },
+    {
+      "initial_state": [
+        4.8,
+        8.5,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.500000000000036,
+      "position_error_m": 5.033749125473161e-07,
+      "clearance_m": 0.8443696340556314
+    },
+    {
+      "initial_state": [
+        -4.8,
+        8.5,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.500000000000036,
+      "position_error_m": 5.033739209799448e-07,
+      "clearance_m": 0.8443696340561192
+    },
+    {
+      "initial_state": [
+        4.8,
+        8.5,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.900000000000027,
+      "position_error_m": 6.688581139347612e-07,
+      "clearance_m": 0.7219501906700233
+    },
+    {
+      "initial_state": [
+        -4.8,
+        8.5,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.900000000000027,
+      "position_error_m": 6.688580863912204e-07,
+      "clearance_m": 0.7219501906700362
+    },
+    {
+      "initial_state": [
+        4.8,
+        8.5,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.700000000000024,
+      "position_error_m": 9.885182300524833e-08,
+      "clearance_m": 0.5767915227855234
+    },
+    {
+      "initial_state": [
+        -4.8,
+        8.5,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 20.700000000000024,
+      "position_error_m": 9.885189742491103e-08,
+      "clearance_m": 0.5767915227855892
+    },
+    {
+      "initial_state": [
+        4.8,
+        8.9,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.100000000000044,
+      "position_error_m": 5.821886584990923e-07,
+      "clearance_m": 0.9401325531490285
+    },
+    {
+      "initial_state": [
+        -4.8,
+        8.9,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.100000000000044,
+      "position_error_m": 5.821876474921279e-07,
+      "clearance_m": 0.9401325531483633
+    },
+    {
+      "initial_state": [
+        4.8,
+        8.9,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 5.788013027504282e-07,
+      "clearance_m": 0.8635549366341297
+    },
+    {
+      "initial_state": [
+        -4.8,
+        8.9,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.600000000000037,
+      "position_error_m": 5.788012689403545e-07,
+      "clearance_m": 0.8635549366341457
+    },
+    {
+      "initial_state": [
+        4.8,
+        8.9,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.300000000000033,
+      "position_error_m": 1.269625203808127e-08,
+      "clearance_m": 0.743168036279209
+    },
+    {
+      "initial_state": [
+        -4.8,
+        8.9,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 21.300000000000033,
+      "position_error_m": 1.2696299839707465e-08,
+      "clearance_m": 0.7431680362792806
+    },
+    {
+      "initial_state": [
+        4.8,
+        9.3,
+        -0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.800000000000054,
+      "position_error_m": 4.857807120790187e-07,
+      "clearance_m": 0.9401325531490285
+    },
+    {
+      "initial_state": [
+        -4.8,
+        9.3,
+        3.2288591161895095,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.800000000000054,
+      "position_error_m": 4.85779482569594e-07,
+      "clearance_m": 0.9401325531483633
+    },
+    {
+      "initial_state": [
+        4.8,
+        9.3,
+        0.0,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.200000000000045,
+      "position_error_m": 7.030298445566996e-07,
+      "clearance_m": 0.9441336888477491
+    },
+    {
+      "initial_state": [
+        -4.8,
+        9.3,
+        3.141592653589793,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.200000000000045,
+      "position_error_m": 7.030298106274587e-07,
+      "clearance_m": 0.9441336888477312
+    },
+    {
+      "initial_state": [
+        4.8,
+        9.3,
+        0.08726646259971647,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.000000000000043,
+      "position_error_m": 1.4675329198682408e-07,
+      "clearance_m": 0.8713888291234271
+    },
+    {
+      "initial_state": [
+        -4.8,
+        9.3,
+        3.0543261909900767,
+        0,
+        0
+      ],
+      "reason": "success",
+      "time": 22.000000000000043,
+      "position_error_m": 1.4675336810416184e-07,
+      "clearance_m": 0.8713888291235042
+    }
+  ]
+}
