@@ -1,0 +1,63 @@
+"""Shared environment configuration."""
+from dataclasses import asdict, dataclass, replace
+import json
+import math
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class EnvConfig:
+    wheelbase: float = 2.6
+    front: float = 3.6
+    rear: float = .8
+    width: float = 1.8
+    control_dt: float = .1
+    integration_dt: float = .01
+    max_time: float = 30.
+    v_min: float = -1.2
+    v_max: float = 0.
+    steering_max: float = .6
+    acceleration_max: float = 1.
+    omega_max: float = .5
+    goal_x: float = 0.
+    goal_y: float = 1.4
+    goal_heading: float = math.pi / 2
+    position_tolerance: float = .15
+    heading_tolerance: float = math.pi / 60
+    speed_tolerance: float = .05
+    steering_tolerance: float = .05
+    hold_steps: int = 5
+    image_width: int = 144
+    image_height: int = 96
+    gamma: float = .995
+    stage: str = 'A'
+
+    def __post_init__(self):
+        positive = ('wheelbase','front','rear','width','control_dt','integration_dt',
+                    'max_time','steering_max','acceleration_max','omega_max',
+                    'position_tolerance','heading_tolerance','speed_tolerance',
+                    'steering_tolerance')
+        if any(not math.isfinite(getattr(self, k)) or getattr(self, k) <= 0 for k in positive):
+            raise ValueError('Geometric, timing and bound parameters must be finite and positive')
+        if not self.v_min < self.v_max <= 0 or not 0 < self.gamma < 1:
+            raise ValueError('Require v_min < v_max <= 0 and 0 < gamma < 1')
+        if self.steering_max >= math.pi / 2 or self.stage not in ('A','B','C'):
+            raise ValueError('Invalid steering bound or curriculum stage')
+        for ratio in (self.control_dt / self.integration_dt, self.max_time / self.control_dt):
+            if not math.isclose(ratio, round(ratio), abs_tol=1e-8):
+                raise ValueError('Time intervals must contain whole simulation steps')
+        if self.hold_steps < 1 or min(self.image_width,self.image_height) < 36:
+            raise ValueError('Invalid holding interval or CNN image size')
+
+    def to_dict(self):
+        return asdict(self)
+
+    def with_stage(self, stage):
+        return replace(self, stage=stage)
+
+
+def load_config(path=None):
+    if path is None:
+        return EnvConfig()
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    return EnvConfig(**data)

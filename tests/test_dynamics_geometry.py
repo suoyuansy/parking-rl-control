@@ -1,0 +1,53 @@
+"""Independent numerical and geometry fixtures for the vehicle contract."""
+import math
+import numpy as np
+import pytest
+from shapely.geometry import Polygon, box
+from parking_rl.config import EnvConfig
+from parking_rl.dynamics import integrate, physical_action
+from parking_rl.geometry import Scene, footprint, assess_polygon, assess_state
+
+
+def test_constant_acceleration_matches_analytic_distance():
+    z = np.array([0., 8., 0., 0., 0.])
+    for _ in range(100):
+        z = integrate(z, np.array([-1., 0.]), .01, 2.6)
+    np.testing.assert_allclose(z, [-.5, 8., 0., -1., 0.], atol=1e-10)
+
+
+def test_reverse_positive_steering_reduces_heading():
+    z = integrate(np.array([0., 8., 0., -1., .3]), np.zeros(2), .1, 2.6)
+    assert z[2] == pytest.approx(-.1 * math.tan(.3) / 2.6)
+
+
+def test_projected_action_cannot_accelerate_forward_or_oversteer():
+    cfg = EnvConfig()
+    u = physical_action(np.array([0., 8., 0., -.01, .59]), np.ones(2), cfg)
+    np.testing.assert_allclose(u, [.1, .1], atol=1e-12)
+    np.testing.assert_allclose(physical_action(np.array([0.,8.,0.,0.,0.]), np.zeros(2), cfg), [0.,0.])
+
+
+def test_car_reference_is_rear_axle():
+    poly = footprint(np.array([4.5,8.5,0.,0.,0.]), EnvConfig())
+    assert poly.bounds == pytest.approx((3.7,7.6,8.1,9.4))
+
+
+def test_front_outside_world_fails_even_with_rear_axle_inside():
+    assert assess_state(np.array([6.,8.,0.,0.,0.]), Scene.vertical(), EnvConfig())[0] == 'scene_out_of_bounds'
+
+
+def test_crossing_edges_are_collision_without_contained_corners():
+    scene = Scene(box(-5,-5,5,5), box(-5,-5,5,5), (box(-.3,-2,.3,2),))
+    assert assess_polygon(box(-2,-.3,2,.3), scene)[0] == 'collision'
+
+
+def test_nonconvex_road_rejects_edge_crossing_outside():
+    road = box(0,0,3,1).union(box(0,0,1,3))
+    scene = Scene(box(-1,-1,4,4), road, ())
+    diamond = Polygon([(0,1),(1,0),(2,1),(1,2)])
+    assert assess_polygon(diamond, scene)[0] == 'road_out_of_bounds'
+
+
+def test_goal_and_initial_car_are_geometrically_legal():
+    for state in [[4.5,8.5,0,0,0], [0,1.4,math.pi/2,0,0]]:
+        assert assess_state(np.array(state), Scene.vertical(), EnvConfig())[0] is None

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parking-rl-control"
+version = "0.2.0"
+description = "Two-dimensional reverse parking with SAC and PPO"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26,<3", "gymnasium>=1.2,<2", "stable-baselines3>=2.7,<3",
+  "shapely>=2,<3", "pillow>=10", "opencv-python>=4.8"
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
