@@ -1,0 +1,35 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Local experiment artifacts
+output/
+outputs/
+runs/
+checkpoints/
+models/
+tensorboard/
+replay_buffers/
+*.pt
+*.pth
+*.pkl
+*.zip
+
+# Scratch files, local settings, credentials
+work/
+tmp/
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
