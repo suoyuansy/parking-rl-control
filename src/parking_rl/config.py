@@ -1,8 +1,10 @@
 """Shared environment configuration."""
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 import json
 import math
 from pathlib import Path
+
+TASK_ID = 'vertical-merged-v1'
 
 
 @dataclass(frozen=True)
@@ -30,7 +32,6 @@ class EnvConfig:
     image_width: int = 144
     image_height: int = 96
     gamma: float = .995
-    stage: str = 'A'
 
     def __post_init__(self):
         for key in ('hold_steps','image_width','image_height'):
@@ -46,8 +47,8 @@ class EnvConfig:
             raise ValueError('Geometric, timing and bound parameters must be finite and positive')
         if not self.v_min < self.v_max == 0 or not 0 < self.gamma < 1:
             raise ValueError('Require v_min < v_max == 0 (stationary reset) and 0 < gamma < 1')
-        if self.steering_max >= math.pi / 2 or self.stage not in ('A','B','C'):
-            raise ValueError('Invalid steering bound or curriculum stage')
+        if self.steering_max >= math.pi / 2:
+            raise ValueError('Invalid steering bound')
         for ratio in (self.control_dt / self.integration_dt, self.max_time / self.control_dt):
             if not math.isclose(ratio, round(ratio), abs_tol=1e-8):
                 raise ValueError('Time intervals must contain whole simulation steps')
@@ -57,12 +58,10 @@ class EnvConfig:
     def to_dict(self):
         return asdict(self)
 
-    def with_stage(self, stage):
-        return replace(self, stage=stage)
-
-
 def load_config(path=None):
     if path is None:
         return EnvConfig()
     data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if 'stage' in data:
+        raise ValueError('The stage field has been removed; use the current merged-task configuration')
     return EnvConfig(**data)

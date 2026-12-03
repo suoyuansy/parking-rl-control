@@ -9,32 +9,30 @@ import numpy as np
 from PIL import Image
 from .env import ParkingEnv
 from .provenance import policy_sha256
+from .config import TASK_ID
 
 
-def make_initial_states(config,stage='C',episodes=100,seed_base=20000):
+def make_initial_states(config,episodes=100,seed_base=20000):
     env = ParkingEnv(config)
     states = []
     for i in range(episodes):
-        opts = {'stage':stage}
-        if stage=='C':
-            opts['side'] = 'right' if i%2==0 else 'left'
-        _,info = env.reset(seed=seed_base+i,options=opts)
+        _,info = env.reset(seed=seed_base+i)
         states.append(info['vehicle_state'].tolist())
     env.close()
     return states
 
 
-def evaluate_model(model,config,output,initial_states=None,stage='C',episodes=100,model_reference=None):
+def evaluate_model(model,config,output,initial_states=None,episodes=100,model_reference=None):
     output = Path(output)
     output.mkdir(parents=True,exist_ok=False)
-    states = initial_states if initial_states is not None else make_initial_states(config,stage,episodes)
+    states = initial_states if initial_states is not None else make_initial_states(config,episodes)
     if len(states)==0:
         raise ValueError('Evaluation requires at least one initial state')
     (output/'initial_states.json').write_text(json.dumps(states,indent=2),encoding='utf-8')
-    provenance={'kind':'deterministic_evaluation','created_utc':datetime.now(timezone.utc).isoformat(),
+    provenance={'task_id':TASK_ID,'kind':'deterministic_evaluation','created_utc':datetime.now(timezone.utc).isoformat(),
                 'algorithm_class':type(model).__name__,'policy_sha256':policy_sha256(model),
                 'model_environment_steps':model.num_timesteps,'effective_config':config.to_dict(),
-                'stage':stage,'model_reference':model_reference or {'kind':'in_memory_model'}}
+                'model_reference':model_reference or {'kind':'in_memory_model'}}
     (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     env = ParkingEnv(config,render_mode='rgb_array')
     env.mode_label = 'eval'
@@ -48,7 +46,7 @@ def evaluate_model(model,config,output,initial_states=None,stage='C',episodes=10
             *['reward_'+key for key in reward_fields]]
     try:
         for i,state in enumerate(states):
-            obs,info=env.reset(options={'state':state,'stage':stage})
+            obs,info=env.reset(options={'state':state})
             if i==0:
                 Image.fromarray(env.render()).save(output/'first_initial.png')
             total_variation=0.
@@ -87,7 +85,7 @@ def evaluate_model(model,config,output,initial_states=None,stage='C',episodes=10
             if i==0:
                 Image.fromarray(env.render()).save(output/'first_final.png')
         counts=dict(Counter(r['reason'] for r in results))
-        summary={'episodes':len(results),'stage':stage,'success_rate':sum(r['is_success'] for r in results)/len(results),
+        summary={'task_id':TASK_ID,'episodes':len(results),'success_rate':sum(r['is_success'] for r in results)/len(results),
                  'termination_counts':counts,'mean_position_error_m':float(np.mean([r['position_error_m'] for r in results])),
                  'max_state_violation':max(r['max_state_violation'] for r in results),
                  'max_world_violation_m':max(r['world_violation_m'] for r in results),

@@ -24,43 +24,36 @@ class ParkingEnv(gym.Env):
         self.observation_space = spaces.Dict({
             'image': spaces.Box(0,255,shape=(1,c.image_height,c.image_width),dtype=np.uint8),
             'state': spaces.Box(np.array([-1,-1,-1,-1,0,0],dtype=np.float32),np.ones(6,dtype=np.float32))})
-        self.stage = c.stage
-        self.curriculum_mix = False
         self._done = True
         self._viewer_created = False
         self._viewer_closed = False
         self._last_display_time = 0.
         self._pending_terminal_frame = None
         self.episode_id = 0
-        self.mode_label = 'demo'
+        self.mode_label = 'check'
 
-    def set_stage(self, stage, mix=False):
-        if stage not in ('A','B','C'):
-            raise ValueError('Stage must be A, B or C')
-        self.stage, self.curriculum_mix = stage, mix
-
-    def _sample(self, stage, side=None):
+    def _sample(self):
+        """Mix the three initial-state regions equally; split aisle starts by side."""
         rng = self.np_random
-        if stage=='A':
+        region = rng.integers(3)
+        if region==0:
             return np.array([rng.uniform(-.15,.15),rng.uniform(3.5,5.5),rng.uniform(85,95)*math.pi/180,0,0])
-        if stage=='B':
+        if region==1:
             return np.array([rng.uniform(-.5,.5),rng.uniform(4.5,7),rng.uniform(75,105)*math.pi/180,0,0])
         z = np.array([rng.uniform(4.2,4.8),rng.uniform(8.5,9.3),rng.uniform(-5,5)*math.pi/180,0,0])
-        if side=='left' or (side is None and rng.random()<.5):
+        if rng.random()<.5:
             z[0],z[2] = -z[0],math.pi-z[2]
         return z
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         opts = options or {}
-        stage = opts.get('stage',self.stage)
-        if stage not in ('A','B','C'):
-            raise ValueError('Unknown initial-state stage')
-        if self.curriculum_mix and 'stage' not in opts and stage!='A' and self.np_random.random()<.2:
-            stage = self.np_random.choice(list('ABC'[:'ABC'.index(stage)]))
+        unknown = set(opts)-{'state'}
+        if unknown:
+            raise ValueError(f'Unknown reset options: {", ".join(sorted(unknown))}')
         explicit = 'state' in opts
         for _ in range(1000):
-            z = np.asarray(opts['state'] if explicit else self._sample(stage,opts.get('side')),dtype=np.float64)
+            z = np.asarray(opts['state'] if explicit else self._sample(),dtype=np.float64)
             valid = z.shape==(5,) and np.all(np.isfinite(z))
             if valid:
                 valid = self.config.v_min-1e-9<=z[3]<=self.config.v_max+1e-9 and abs(z[4])<=self.config.steering_max+1e-9
@@ -79,7 +72,6 @@ class ParkingEnv(gym.Env):
         self.control_steps = 0
         self.hold_count = 0
         self.previous_control = np.zeros(2)
-        self.episode_stage = str(stage)
         self.episode_return = 0.
         self.min_clearance = geometry['obstacle_clearance_m']
         self.max_violation = 0.
@@ -112,7 +104,7 @@ class ParkingEnv(gym.Env):
                 'vehicle_state':self.vehicle_state.copy(),'sim_time':self.sim_time,
                 'position_error_m':distance,'heading_error_rad':abs(angle),
                 'physical_action':control.copy(),'reward_terms':terms,'reward':float(reward),
-                'episode_return':self.episode_return,'stage':self.episode_stage,
+                'episode_return':self.episode_return,
                 'min_obstacle_clearance_m':self.min_clearance,'max_state_violation':self.max_violation,
                 'max_speed_violation_mps':self.max_speed_violation,
                 'max_steering_violation_rad':self.max_steering_violation,

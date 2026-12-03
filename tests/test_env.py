@@ -6,6 +6,41 @@ from parking_rl.config import EnvConfig
 from parking_rl.env import ParkingEnv
 
 
+def test_default_initial_states_cover_the_merged_ranges_without_selecting_a_stage():
+    env=ParkingEnv()
+    regions=set()
+    try:
+        for seed in range(120):
+            _,info=env.reset(seed=seed)
+            x,y,heading,speed,steering=info['vehicle_state']
+            assert speed==0 and steering==0
+            assert info['termination_reason'] is None
+            assert 'stage' not in info
+            if y>=8.5:
+                assert 4.2<=abs(x)<=4.8 and 8.5<=y<=9.3
+                if x>0:
+                    assert abs(heading)<=math.radians(5)
+                    regions.add('right')
+                else:
+                    assert abs(heading-math.pi)<=math.radians(5)
+                    regions.add('left')
+            else:
+                near=abs(x)<=.15 and 3.5<=y<=5.5 and math.radians(85)<=heading<=math.radians(95)
+                offset=abs(x)<=.5 and 4.5<=y<=7 and math.radians(75)<=heading<=math.radians(105)
+                assert near or offset
+                regions.add('near' if y<4.5 else 'offset')
+        assert regions=={'near','offset','left','right'}
+    finally:
+        env.close()
+
+
+def test_removed_stage_setting_is_rejected_instead_of_silently_ignored():
+    with pytest.raises(TypeError):
+        EnvConfig(stage='A')
+    with pytest.raises(ValueError,match='stage'):
+        ParkingEnv().reset(options={'stage':'A'})
+
+
 def test_seed_and_mixed_observation_are_reproducible():
     a, b = ParkingEnv(), ParkingEnv()
     oa, _ = a.reset(seed=42)

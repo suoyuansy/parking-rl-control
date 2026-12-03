@@ -50,7 +50,7 @@ def display_frame(state, scene, config, info, trajectory):
     if len(points)>1:
         draw.line(points,fill=(180,50,40),width=2)
     font = ImageFont.load_default(size=19)
-    lines = [f"{info.get('mode','demo')} | episode={info.get('episode_id',0)} | stage={info.get('stage','?')} | t={info.get('sim_time',0):.2f}s | reason={info.get('termination_reason') or 'running'}",
+    lines = [f"{info.get('mode','check')} | episode={info.get('episode_id',0)} | t={info.get('sim_time',0):.2f}s | reason={info.get('termination_reason') or 'running'}",
              f"v={state[3]:.3f} m/s  delta={state[4]:.3f} rad  a={info.get('physical_action',[0,0])[0]:.3f}  omega={info.get('physical_action',[0,0])[1]:.3f}",
              f"reward={info.get('reward',0):.3f}  return={info.get('episode_return',0):.3f}  position_error={info.get('position_error_m',0):.3f}m | q: close viewer"]
     for i,line in enumerate(lines):

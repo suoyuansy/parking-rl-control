@@ -11,28 +11,28 @@ import torch
 from stable_baselines3 import SAC, PPO
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
-from .config import EnvConfig, load_config
+from .config import EnvConfig, TASK_ID, load_config
 from .env import ParkingEnv
 from .evaluation import evaluate_model, make_initial_states
 from .provenance import file_sha256, save_checkpoint
 
 
-def _settings(algorithm,config,smoke):
+def _settings(algorithm,config):
     common={'gamma':config.gamma,'learning_rate':3e-4,'policy_kwargs':{
-        'features_extractor_kwargs':{'cnn_output_dim':32 if smoke else 128},
-        'net_arch':[32] if smoke else [128,128]}}
+        'features_extractor_kwargs':{'cnn_output_dim':128},
+        'net_arch':[128,128]}}
     if algorithm=='sac':
-        return {**common,'batch_size':8 if smoke else 128,'buffer_size':256 if smoke else 50000,
-                'learning_starts':8 if smoke else 5000,'train_freq':1,'gradient_steps':1,'ent_coef':'auto'}
+        return {**common,'batch_size':128,'buffer_size':50000,
+                'learning_starts':5000,'train_freq':1,'gradient_steps':1,'ent_coef':'auto'}
     if algorithm=='ppo':
-        return {**common,'n_steps':8 if smoke else 1024,'batch_size':8 if smoke else 128,
-                'n_epochs':1 if smoke else 10,'gae_lambda':.95,'clip_range':.2,'ent_coef':.01}
+        return {**common,'n_steps':1024,'batch_size':128,
+                'n_epochs':10,'gae_lambda':.95,'clip_range':.2,'ent_coef':.01}
     raise ValueError('Algorithm must be sac or ppo')
 
 
-def build_model(algorithm,env,seed=0,smoke=False,device='auto'):
+def build_model(algorithm,env,seed=0,device='auto'):
     torch.set_num_threads(2)
-    settings=_settings(algorithm,env.unwrapped.config,smoke)
+    settings=_settings(algorithm,env.unwrapped.config)
     return {'sac':SAC,'ppo':PPO}[algorithm]('MultiInputPolicy',env,seed=seed,device=device,verbose=0,**settings)
 
 
@@ -40,9 +40,6 @@ class RunCallback(BaseCallback):
     def __init__(self,directory,config,render=False):
         super().__init__()
         self.directory,self.config,self.render=directory,config,render
-        self.stage=config.stage
-        self.mix=False
-        self.streak=0
         self.best=-1.
         self.recent_episodes=deque(maxlen=100)
         self.completed_episodes=0
@@ -53,7 +50,7 @@ class RunCallback(BaseCallback):
         self.requested_steps=self.locals['total_timesteps']-self.initial_steps
         self.progress_started=time.perf_counter()
         print(f'TRAIN START | algorithm={type(self.model).__name__.upper()} | device={self.model.device}'
-              f' | seed={self.model.seed} | stage={self.stage} | initial_steps={self.initial_steps}'
+              f' | seed={self.model.seed} | task={TASK_ID} | initial_steps={self.initial_steps}'
               f' | requested_steps={self.requested_steps}',flush=True)
         self.report_progress()
 
@@ -70,7 +67,7 @@ class RunCallback(BaseCallback):
         eta=f'{max(0,self.requested_steps-completed)/speed:.1f}s' if speed else 'n/a'
         label=f'TRAIN {status.upper()}' if status else 'TRAIN PROGRESS'
         print(f'{label} [{bar}] {fraction:.1%} | steps={completed}/{self.requested_steps}'
-              f' | total_steps={total_steps} | stage={self.stage} | elapsed={elapsed:.1f}s'
+              f' | total_steps={total_steps} | elapsed={elapsed:.1f}s'
               f' | ETA={eta} | speed={speed:.1f} step/s | episodes={self.completed_episodes}',flush=True)
         count=len(self.recent_episodes)
         if not count:
@@ -87,16 +84,13 @@ class RunCallback(BaseCallback):
               f' | position_error_mean={mean("position_error_m"):.3f}m'
               f' | heading_error_mean={np.degrees(mean("heading_error_rad")):.2f}deg',flush=True)
 
-    def curriculum_state(self):
-        return {'stage':self.stage,'mix':self.mix,'streak':self.streak,'best':self.best}
-
     def save(self,name):
-        return save_checkpoint(self.model,self.directory/name,self.config,self.curriculum_state())
+        return save_checkpoint(self.model,self.directory/name,self.config,self.best)
 
     def _on_step(self):
         for info in self.locals.get('infos',[]):
             if info.get('termination_reason'):
-                row={key:info.get(key) for key in ('termination_reason','sim_time','episode_return','stage',
+                row={key:info.get(key) for key in ('termination_reason','sim_time','episode_return',
                                                   'position_error_m','heading_error_rad','max_state_violation',
                                                   'world_violation_m','max_speed_violation_mps','max_steering_violation_rad',
                                                   'collision','scene_out_of_bounds','road_out_of_bounds')}
@@ -110,56 +104,49 @@ class RunCallback(BaseCallback):
         if self.num_timesteps%1000==0:
             self.report_progress()
         if self.num_timesteps%10000==0:
-            print(f'VALIDATION START | total_steps={self.num_timesteps} | stage={self.stage} | episodes=20',flush=True)
+            print(f'VALIDATION START | total_steps={self.num_timesteps} | episodes=20',flush=True)
             checkpoint_name=f'checkpoint_{self.num_timesteps:09}'
             checkpoint=self.save(checkpoint_name)
-            validation_states=make_initial_states(self.config,self.stage,20,10000)
+            validation_states=make_initial_states(self.config,20,10000)
             summary=evaluate_model(self.model,self.config,self.directory/'validation'/str(self.num_timesteps),
-                                   initial_states=validation_states,stage=self.stage,
+                                   initial_states=validation_states,
                                    model_reference={'checkpoint':checkpoint_name+'.zip',
                                                     'checkpoint_sha256':checkpoint['checkpoint_sha256']})
-            print(f'VALIDATION RESULT | total_steps={self.num_timesteps} | stage={self.stage}'
+            print(f'VALIDATION RESULT | total_steps={self.num_timesteps}'
                   f' | success={summary["success_rate"]:.1%}'
                   f' | max_state_violation={summary["max_state_violation"]:.3g}',flush=True)
             improved=summary['success_rate']>self.best
             if improved:
                 self.best=summary['success_rate']
-            self.streak=self.streak+1 if summary['success_rate']>=.8 and summary['max_state_violation']<=1e-8 else 0
-            if improved:
-                self.save(f'best_{self.stage}')
-            if self.streak>=3 and self.stage!='C':
-                previous_stage=self.stage
-                self.stage=chr(ord(self.stage)+1)
-                self.mix=True
-                self.training_env.env_method('set_stage',self.stage,True)
-                self.streak,self.best=0,-1.
-                print(f'CURRICULUM | {previous_stage} -> {self.stage} | previous_stage_sampling=20%',flush=True)
+                self.save('best')
             self.save('latest')
             (self.directory/'progress.json').write_text(json.dumps({'environment_steps':self.num_timesteps,
-                'stage':self.stage,'streak':self.streak,'latest_validation':summary},indent=2),encoding='utf-8')
+                'task_id':TASK_ID,'best_validation_success_rate':self.best,'latest_validation':summary},indent=2),encoding='utf-8')
         return True
 
 
-def train_run(algorithm,output,steps=300000,seed=0,smoke=False,config=None,render=False,device='auto',resume=None):
+def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,device='auto',resume=None):
     resume_manifest=None
     checkpoint_state=None
     if resume is not None:
         resume=Path(resume)
         if not resume.is_file():
             raise FileNotFoundError(resume)
-        saved_config=load_config(resume.parent/'config.json')
         resume_manifest=json.loads((resume.parent/'manifest.json').read_text(encoding='utf-8'))
         checkpoint_state=json.loads(resume.with_suffix('.state.json').read_text(encoding='utf-8'))
+        if resume_manifest.get('task_id')!=TASK_ID or checkpoint_state.get('task_id')!=TASK_ID:
+            raise ValueError('Checkpoint task definition differs from the merged task; start a new training run')
+        saved_config=load_config(resume.parent/'config.json')
         if checkpoint_state['checkpoint_sha256']!=file_sha256(resume):
             raise ValueError('Checkpoint hash does not match its state metadata')
-        if resume_manifest['algorithm']!=algorithm or resume_manifest['smoke']!=smoke:
-            raise ValueError('Checkpoint algorithm/smoke setting does not match requested training')
+        if resume_manifest['algorithm']!=algorithm:
+            raise ValueError('Checkpoint algorithm does not match requested training')
         if config is None:
-            config=saved_config.with_stage(checkpoint_state['curriculum']['stage'])
-        if {k:v for k,v in config.to_dict().items() if k!='stage'}!={k:v for k,v in saved_config.to_dict().items() if k!='stage'}:
+            config=saved_config
+        if config.to_dict()!=saved_config.to_dict():
             raise ValueError('Checkpoint environment configuration does not match')
     config=config or EnvConfig()
-    settings=_settings(algorithm,config,smoke)
+    settings=_settings(algorithm,config)
     if steps<1:
         raise ValueError('Training steps must be positive')
     output=Path(output)
@@ -168,7 +155,7 @@ def train_run(algorithm,output,steps=300000,seed=0,smoke=False,config=None,rende
     root=Path(__file__).resolve().parents[2]
     commit=subprocess.run(['git','rev-parse','HEAD'],cwd=root,capture_output=True,text=True)
     dirty=subprocess.run(['git','status','--porcelain'],cwd=root,capture_output=True,text=True)
-    manifest={'algorithm':algorithm,'seed':seed,'requested_steps':steps,'smoke':smoke,'hyperparameters':settings,
+    manifest={'task_id':TASK_ID,'algorithm':algorithm,'seed':seed,'requested_steps':steps,'hyperparameters':settings,
               'started_utc':datetime.now(timezone.utc).isoformat(),'git_commit':commit.stdout.strip(),
               'source_dirty':bool(dirty.stdout.strip()),'status':'running',
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
@@ -179,14 +166,10 @@ def train_run(algorithm,output,steps=300000,seed=0,smoke=False,config=None,rende
     model=None
     callback=RunCallback(output,config,render)
     if checkpoint_state is not None:
-        curriculum=checkpoint_state['curriculum']
-        if config.stage==curriculum['stage']:
-            callback.stage,callback.mix=curriculum['stage'],curriculum['mix']
-            callback.streak,callback.best=curriculum['streak'],curriculum['best']
-            env.set_stage(callback.stage,callback.mix)
+        callback.best=checkpoint_state['best_validation_success_rate']
     try:
         if resume is None:
-            model=build_model(algorithm,wrapped,seed,smoke,device)
+            model=build_model(algorithm,wrapped,seed=seed,device=device)
         else:
             torch.set_num_threads(2)
             model={'sac':SAC,'ppo':PPO}[algorithm].load(resume,env=wrapped,device=device)
@@ -196,10 +179,10 @@ def train_run(algorithm,output,steps=300000,seed=0,smoke=False,config=None,rende
             manifest['resume_reference']={'run':resume.parent.name,
                 'checkpoint':resume.name,'checkpoint_sha256':checkpoint_state['checkpoint_sha256'],
                 'source_git_commit':resume_manifest.get('git_commit'),
-                'curriculum':callback.curriculum_state()}
+                'best_validation_success_rate':callback.best}
             manifest['replay_restored']=False
             if algorithm=='sac':
-                model.learning_starts=model.num_timesteps+(8 if smoke else 5000)
+                model.learning_starts=model.num_timesteps+int(manifest['hyperparameters']['learning_starts'])
                 manifest['replay_rewarmup_until_environment_step']=model.learning_starts
         initial_steps=model.num_timesteps
         manifest['initial_environment_steps']=initial_steps
@@ -215,11 +198,11 @@ def train_run(algorithm,output,steps=300000,seed=0,smoke=False,config=None,rende
         raise
     finally:
         if model is not None:
-            save_checkpoint(model,output/'model',config,callback.curriculum_state())
+            save_checkpoint(model,output/'model',config,callback.best)
             manifest['actual_environment_steps']=model.num_timesteps
             manifest['additional_environment_steps']=model.num_timesteps-manifest.get('initial_environment_steps',0)
         manifest['elapsed_seconds']=time.perf_counter()-started
-        manifest['final_stage']=callback.stage
+        manifest['best_validation_success_rate']=callback.best
         (output/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
         callback.report_progress(manifest['status'])
         wrapped.close()

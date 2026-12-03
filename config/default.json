@@ -21,6 +21,5 @@
   "hold_steps": 5,
   "image_width": 144,
   "image_height": 96,
-  "gamma": 0.995,
-  "stage": "A"
+  "gamma": 0.995
 }

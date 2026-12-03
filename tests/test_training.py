@@ -7,10 +7,45 @@ from dataclasses import replace
 import numpy as np
 import pytest
 import torch
-from parking_rl.config import EnvConfig
+from parking_rl.config import EnvConfig, TASK_ID
+import parking_rl.training as training
 from parking_rl.env import ParkingEnv
 from parking_rl.training import build_model, train_run, RunCallback
-from parking_rl.evaluation import evaluate_model
+from parking_rl.evaluation import evaluate_model, make_initial_states
+
+
+@pytest.fixture(autouse=True)
+def small_training_settings(monkeypatch):
+    """Bound test runtime without exposing a reduced-training mode to users."""
+    original_settings=training._settings
+    def settings(algorithm,config):
+        values=original_settings(algorithm,config)
+        values['policy_kwargs']={'features_extractor_kwargs':{'cnn_output_dim':32},'net_arch':[32]}
+        values['batch_size']=8
+        if algorithm=='sac':
+            values.update(buffer_size=256,learning_starts=8)
+        else:
+            values.update(n_steps=8,n_epochs=1)
+        return values
+    monkeypatch.setattr(training,'_settings',settings)
+
+
+def test_cli_only_exposes_check_train_and_evaluate():
+    result=subprocess.run([sys.executable,'-m','parking_rl','--help'],capture_output=True,text=True)
+    assert result.returncode==0
+    assert '{check-env,train,evaluate}' in result.stdout
+
+
+@pytest.mark.parametrize('removed_args',[
+    ['demo','--steps','0'],
+    ['train','--algorithm','sac','--steps','1','--smoke'],
+    ['train','--algorithm','sac','--steps','1','--stage','A'],
+])
+def test_cli_rejects_removed_commands_and_options(removed_args,tmp_path):
+    if removed_args[0]=='train':
+        removed_args=[*removed_args,'--output',str(tmp_path/'run')]
+    result=subprocess.run([sys.executable,'-m','parking_rl',*removed_args],capture_output=True,text=True,timeout=30)
+    assert result.returncode==2
 
 
 @pytest.mark.parametrize('algorithm',['sac','ppo'])
@@ -21,7 +56,7 @@ from parking_rl.evaluation import evaluate_model
 def test_short_learning_save_reload_preserves_deterministic_action(tmp_path,algorithm,training_device):
     env = ParkingEnv()
     try:
-        model = build_model(algorithm,env,seed=3,smoke=True,device=training_device)
+        model = build_model(algorithm,env,seed=3,device=training_device)
         model.learn(16)
         obs,_ = env.reset(seed=77)
         expected_weights = {name:value.detach().cpu().clone() for name,value in model.policy.state_dict().items()}
@@ -43,17 +78,17 @@ def test_short_learning_save_reload_preserves_deterministic_action(tmp_path,algo
 
 def test_training_run_refuses_to_overwrite_and_records_real_metrics(tmp_path):
     output=tmp_path/'run'
-    train_run('ppo',output,steps=16,seed=1,smoke=True)
+    train_run('ppo',output,steps=16,seed=1)
     assert (output/'model.zip').is_file()
     assert (output/'config.json').is_file()
     assert (output/'manifest.json').is_file()
     with pytest.raises(FileExistsError):
-        train_run('ppo',output,steps=16,seed=1,smoke=True)
+        train_run('ppo',output,steps=16,seed=1)
 
 
 def test_evaluation_uses_explicit_initial_states_and_saves_each_episode(tmp_path):
     env=ParkingEnv()
-    model=build_model('ppo',env,seed=0,smoke=True)
+    model=build_model('ppo',env,seed=0)
     initial=[[0,1.4,np.pi/2,0,0]]
     output=tmp_path/'evaluation'
     result=evaluate_model(model,EnvConfig(),output,initial_states=initial)
@@ -66,9 +101,9 @@ def test_evaluation_uses_explicit_initial_states_and_saves_each_episode(tmp_path
 def test_resume_keeps_weights_and_counts_additional_steps(tmp_path,capsys):
     first=tmp_path/'first'
     second=tmp_path/'second'
-    train_run('ppo',first,steps=16,seed=1,smoke=True)
+    train_run('ppo',first,steps=16,seed=1)
     capsys.readouterr()
-    result=train_run('ppo',second,steps=8,seed=1,smoke=True,resume=first/'model.zip')
+    result=train_run('ppo',second,steps=8,seed=1,resume=first/'model.zip')
     assert result['initial_environment_steps']==16
     assert result['additional_environment_steps']==8
     assert result['actual_environment_steps']==24
@@ -79,7 +114,7 @@ def test_resume_keeps_weights_and_counts_additional_steps(tmp_path,capsys):
 
 
 def _completed_episode(reason,episode_return,position_error):
-    return {'termination_reason':reason,'sim_time':.2,'episode_return':episode_return,'stage':'A',
+    return {'termination_reason':reason,'sim_time':.2,'episode_return':episode_return,
             'position_error_m':position_error,'heading_error_rad':0.,'max_state_violation':0.,
             'world_violation_m':0.,'max_speed_violation_mps':0.,'max_steering_violation_rad':0.,
             'collision':reason=='collision','scene_out_of_bounds':reason=='scene_out_of_bounds',
@@ -89,7 +124,7 @@ def _completed_episode(reason,episode_return,position_error):
 def test_progress_reports_training_statistics_at_1000_steps_not_each_episode(tmp_path,capsys):
     env=ParkingEnv()
     try:
-        model=build_model('ppo',env,smoke=True,device='cpu')
+        model=build_model('ppo',env,device='cpu')
         callback=RunCallback(tmp_path,EnvConfig())
         callback.init_callback(model)
         callback.on_training_start({'total_timesteps':1024,'infos':[]},{})
@@ -118,7 +153,7 @@ def test_progress_reports_training_statistics_at_1000_steps_not_each_episode(tmp
 def test_progress_uses_last_100_completed_episodes_and_preserves_partial_progress(tmp_path,capsys):
     env=ParkingEnv()
     try:
-        model=build_model('ppo',env,smoke=True,device='cpu')
+        model=build_model('ppo',env,device='cpu')
         callback=RunCallback(tmp_path,EnvConfig())
         callback.init_callback(model)
         callback.on_training_start({'total_timesteps':200,'infos':[]},{})
@@ -141,7 +176,7 @@ def test_progress_uses_last_100_completed_episodes_and_preserves_partial_progres
 
 @pytest.mark.parametrize('algorithm,requested_steps',[('sac',16),('ppo',9)])
 def test_short_training_reports_start_final_progress_and_completed_episode_statistics(tmp_path,capsys,algorithm,requested_steps):
-    result=train_run(algorithm,tmp_path/'run',steps=requested_steps,smoke=True,
+    result=train_run(algorithm,tmp_path/'run',steps=requested_steps,
                      config=replace(EnvConfig(),max_time=.2),device='cpu')
     output=capsys.readouterr().out
     assert f'algorithm={algorithm.upper()}' in output
@@ -155,20 +190,20 @@ def test_short_training_reports_start_final_progress_and_completed_episode_stati
 
 def test_evaluation_does_not_overwrite_partial_results(tmp_path):
     (tmp_path/'trajectory_000.csv').write_text('previous evidence',encoding='utf-8')
-    model=build_model('ppo',ParkingEnv(),smoke=True)
+    model=build_model('ppo',ParkingEnv())
     with pytest.raises(FileExistsError):
         evaluate_model(model,EnvConfig(),tmp_path,initial_states=[[0,1.4,np.pi/2,0,0]])
 
 
 def test_evaluation_reserves_new_directory_even_when_existing_one_is_empty(tmp_path):
-    model=build_model('ppo',ParkingEnv(),smoke=True)
+    model=build_model('ppo',ParkingEnv())
     with pytest.raises(FileExistsError):
         evaluate_model(model,EnvConfig(),tmp_path,initial_states=[[0,1.4,np.pi/2,0,0]])
 
 
 def test_evaluation_preserves_provenance_and_geometric_violation(tmp_path):
     output=tmp_path/'evaluation'
-    model=build_model('ppo',ParkingEnv(),smoke=True)
+    model=build_model('ppo',ParkingEnv())
     summary=evaluate_model(model,EnvConfig(),output,initial_states=[[-8.145,8,0,-1,0]])
     rows=json.loads((output/'episodes.json').read_text())
     manifest=json.loads((output/'manifest.json').read_text())
@@ -181,27 +216,27 @@ def test_evaluation_preserves_provenance_and_geometric_violation(tmp_path):
     assert 'reward_shaping' in header and 'world_violation_m' in header
 
 
-def test_resume_uses_selected_checkpoint_curriculum_not_parent_final_state(tmp_path):
+def test_resume_uses_selected_checkpoint_score_not_parent_final_state(tmp_path):
     first=tmp_path/'first'
-    train_run('ppo',first,steps=16,smoke=True)
-    shutil.copyfile(first/'model.zip',first/'best_A.zip')
-    shutil.copyfile(first/'model.state.json',first/'best_A.state.json')
-    checkpoint=json.loads((first/'best_A.state.json').read_text())
-    checkpoint['curriculum'].update(streak=2,best=.7)
-    (first/'best_A.state.json').write_text(json.dumps(checkpoint))
+    train_run('ppo',first,steps=16)
+    shutil.copyfile(first/'model.zip',first/'selected.zip')
+    shutil.copyfile(first/'model.state.json',first/'selected.state.json')
+    checkpoint=json.loads((first/'selected.state.json').read_text())
+    checkpoint['best_validation_success_rate']=.7
+    (first/'selected.state.json').write_text(json.dumps(checkpoint))
     parent=json.loads((first/'manifest.json').read_text())
-    parent['final_stage']='C'
+    parent['best_validation_success_rate']=.99
     (first/'manifest.json').write_text(json.dumps(parent))
-    resumed=train_run('ppo',tmp_path/'resumed',steps=8,smoke=True,resume=first/'best_A.zip')
-    assert resumed['final_stage']=='A'
+    resumed=train_run('ppo',tmp_path/'resumed',steps=8,resume=first/'selected.zip')
+    assert resumed['best_validation_success_rate']==.7
     restored=json.loads((tmp_path/'resumed'/'model.state.json').read_text())
-    assert restored['curriculum']['streak']==2
-    assert restored['curriculum']['best']==.7
+    assert restored['best_validation_success_rate']==.7
+    assert restored['task_id']==TASK_ID
 
 
 def test_cli_evaluation_rejects_silent_physics_change(tmp_path):
     source=tmp_path/'run'
-    train_run('ppo',source,steps=8,smoke=True)
+    train_run('ppo',source,steps=8)
     altered=tmp_path/'altered.json'
     altered.write_text(json.dumps(replace(EnvConfig(),wheelbase=2.8).to_dict()))
     result=subprocess.run([sys.executable,'-m','parking_rl','evaluate','--algorithm','ppo',
@@ -211,29 +246,53 @@ def test_cli_evaluation_rejects_silent_physics_change(tmp_path):
     assert 'config' in result.stderr.lower()
 
 
-def test_cli_resume_stage_override_keeps_checkpoint_physics(tmp_path):
+def test_cli_resume_keeps_checkpoint_physics_without_explicit_config(tmp_path):
     source=tmp_path/'run'
-    train_run('ppo',source,steps=8,smoke=True,config=replace(EnvConfig(),wheelbase=2.8))
+    train_run('ppo',source,steps=8,config=replace(EnvConfig(),wheelbase=2.8))
     output=tmp_path/'resumed'
     result=subprocess.run([sys.executable,'-m','parking_rl','train','--algorithm','ppo',
-        '--resume',str(source/'model.zip'),'--stage','B','--smoke','--steps','8',
+        '--resume',str(source/'model.zip'),'--steps','8',
         '--output',str(output)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     assert json.loads((output/'config.json').read_text())['wheelbase']==2.8
 
 
-def test_best_checkpoint_includes_new_validation_streak(tmp_path,monkeypatch):
-    model=build_model('ppo',ParkingEnv(),smoke=True)
+def test_best_checkpoint_records_merged_task_validation_score(tmp_path,monkeypatch):
+    model=build_model('ppo',ParkingEnv())
     model.num_timesteps=10000
     callback=RunCallback(tmp_path,EnvConfig())
     callback.init_callback(model)
     callback.num_timesteps=10000
-    callback.streak=2
     callback.locals={'infos':[]}
     monkeypatch.setattr('parking_rl.training.evaluate_model',lambda *a,**k:{'success_rate':.9,'max_state_violation':0.})
     callback._on_step()
-    best=json.loads((tmp_path/'best_A.state.json').read_text())
+    best=json.loads((tmp_path/'best.state.json').read_text())
     latest=json.loads((tmp_path/'latest.state.json').read_text())
-    assert best['curriculum']['streak']==3
-    assert latest['curriculum']['stage']=='B'
-    assert latest['curriculum']['mix'] is True
+    assert best['best_validation_success_rate']==.9
+    assert latest['best_validation_success_rate']==.9
+    assert best['task_id']==TASK_ID
+
+
+def test_fixed_evaluation_initial_states_cover_the_merged_domain():
+    first=np.asarray(make_initial_states(EnvConfig(),episodes=90))
+    second=np.asarray(make_initial_states(EnvConfig(),episodes=90))
+    np.testing.assert_array_equal(first,second)
+    assert first.shape==(90,5)
+    assert np.min(first[:,1])<4.5 and np.max(first[:,1])>=8.5
+    assert np.min(first[:,0])<=-4.2 and np.max(first[:,0])>=4.2
+
+
+def test_legacy_task_checkpoint_is_rejected_before_creating_output(tmp_path):
+    source=tmp_path/'source'
+    train_run('ppo',source,steps=8)
+    manifest=json.loads((source/'manifest.json').read_text())
+    manifest.pop('task_id')
+    (source/'manifest.json').write_text(json.dumps(manifest))
+    output=tmp_path/'resumed'
+    with pytest.raises(ValueError,match='task definition'):
+        train_run('ppo',output,steps=8,resume=source/'model.zip')
+    assert not output.exists()
+    result=subprocess.run([sys.executable,'-m','parking_rl','evaluate','--algorithm','ppo',
+        '--model',str(source/'model.zip'),'--episodes','1','--output',str(tmp_path/'evaluation')],
+        capture_output=True,text=True,timeout=30)
+    assert result.returncode==2 and 'task definition' in result.stderr
