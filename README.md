@@ -98,9 +98,10 @@ conda activate parking-rl
 ```powershell
 python --version
 python -c "import sys; print(sys.executable)"
+pip --version
 ```
 
-版本应为 Python 3.12.x，解释器路径通常包含 `envs\parking-rl\python.exe`；如自定义了 Conda 环境目录，以 `conda env list` 显示的路径为准。
+版本应为 Python 3.12.x，解释器路径通常包含 `envs\parking-rl\python.exe`，pip 的路径也应位于同一环境中；如自定义了 Conda 环境目录，以 `conda env list` 显示的路径为准。
 
 **第3步：让 VS Code 使用这个解释器。**
 
@@ -108,18 +109,20 @@ python -c "import sys; print(sys.executable)"
 
 **第4步：安装 PyTorch 和项目依赖。**
 
-先确认终端在包含 `pyproject.toml` 的项目根目录，且环境已激活：
+先确认终端在包含 `pyproject.toml` 的项目根目录，且环境已激活。
+
+命令约定：`python -m 模块名` 表示用当前 Python 运行该模块。确认 Conda 环境后，下面的安装和测试命令分别简写为 `pip`、`pytest`；项目启动继续使用 `python -m parking_rl`。
 
 ```powershell
-python -m pip install --upgrade pip
-python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
-python -m pip install -e ".[test]"
+pip install --upgrade pip
+pip install torch --index-url https://download.pytorch.org/whl/cu128
+pip install -e ".[test]"
 ```
 
 上面采用 PyTorch 官方 CUDA 12.8 安装源，作为当前 NVIDIA RTX 3050 Laptop GPU 电脑的配置起点。PyTorch 的具体版本以安装结果为准。若使用没有兼容 NVIDIA GPU 的电脑，将安装 `torch` 的那一行替换为以下 CPU 命令，两条选择一条即可：
 
 ```powershell
-python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
 `-e ".[test]"` 会安装项目及测试依赖，并让 `src/` 下的包能够通过模块命令运行。后续源码修改会直接生效，依赖发生变化时才需要重新安装。不要省略这一安装步骤。
@@ -127,9 +130,9 @@ python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 **第5步：验证依赖、GPU 和环境接口。**
 
 ```powershell
-python -m pip check
+pip check
 python -c "import torch; print('torch:', torch.__version__); print('CUDA available:', torch.cuda.is_available()); print('device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
-python -m pytest -q
+pytest -q
 python -m parking_rl check-env
 python -m parking_rl --help
 ```
@@ -146,7 +149,7 @@ python -m parking_rl demo --stage C --render
 
 **每次重新打开项目时：** 选择 `parking-rl` 解释器，在终端执行 `conda activate parking-rl`，然后运行需要的 `python -m parking_rl ...` 命令。环境和依赖只需首次创建安装，退出时可执行 `conda deactivate`。
 
-**本次 ImportError 的原因：** 不要对 `src/parking_rl/__main__.py` 点击“运行 Python 文件”，也不要执行 `python src/parking_rl/__main__.py`。该文件使用包内相对导入，必须从模块入口启动，例如 `python -m parking_rl --help` 或上面的 demo 命令。若出现 `No module named parking_rl`，先检查解释器并在项目根目录重新执行 `python -m pip install -e ".[test]"`。
+**本次 ImportError 的原因：** 直接运行 `src/parking_rl/__main__.py` 缺少相对导入需要的包上下文，请使用上面的模块入口命令。若出现 `No module named parking_rl`，先检查解释器并在项目根目录重新执行 `pip install -e ".[test]"`。
 
 ### 5.2 训练、恢复与评估
 

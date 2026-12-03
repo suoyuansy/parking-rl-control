@@ -337,7 +337,7 @@ SAC 图像回放 50000 个转移仅前后图像约需 1.38 GB 主存，另有网
 
 采用用户手动管理的 Conda 环境 `parking-rl`，建议 Python 3.12。README 提供 `conda create -n parking-rl python=3.12 pip`、激活、VS Code 解释器选择、PyTorch 和项目安装及完整验证步骤。环境不存放在项目根目录，不自动替用户创建或安装。
 
-项目依赖统一由 `pyproject.toml` 声明，使用 `python -m pip install -e ".[test]"` 安装。所有入口通过 `python -m parking_rl <子命令>` 启动，不直接执行包内 `__main__.py`。旧 CPU 环境的测试与实验结果保留为历史记录，新 Conda 环境须重新运行测试和接口检查。
+项目依赖统一由 `pyproject.toml` 声明，激活并核对 Conda 环境后，使用 `pip install -e ".[test]"` 安装、`pytest -q` 运行测试。所有入口通过 `python -m parking_rl <子命令>` 启动，不直接执行包内 `__main__.py`。命令解释集中在 README，后续使用简写。旧 CPU 环境的测试与实验结果保留为历史记录，新 Conda 环境须重新运行测试和接口检查。
 
 ### 11.2 临时信息与运行产物
 
