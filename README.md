@@ -2,7 +2,7 @@
 
 智能控制课程自动泊车项目。使用 Python 建立二维灰度泊车环境，采用 SAC 和 PPO 学习加速度、前轮转角速度控制，在固定邻车和道路约束下完成倒车入库。先实现垂直泊车，再扩展平行泊车。
 
-当前阶段：垂直泊车环境实施。已实现 RK4 五状态积分、受限动作映射和完整车身几何检查，8 项基础测试通过；环境、训练和评估入口仍在开发，没有训练结果。
+当前阶段：垂直环境和训练链路验证。已实现运动学、车身几何、混合观测、奖励、边界终止、SAC/PPO训练与模型恢复评估入口；25项测试通过。正式多种子训练与平行泊车尚未完成，不能把构造轨迹或短运行当作学习策略验收。
 
 ## 1. 任务描述
 
@@ -21,8 +21,8 @@
 | 总体实现流程、默认参数与阶段验收 | v0.2 基线已设置，等待实现验证 | [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md) |
 | 当前进度、证据、待办与更新记录 | 持续维护 | [PROGRESS.md](PROGRESS.md) |
 | 垂直泊车场景草图 | 已绘制，轨迹可行性尚未验证 | [场景说明图](docs/assets/vertical-parking-proposal.png) |
-| 模型与车身几何 | 8 项基础测试通过 | `src/parking_rl/`、`tests/` |
-| 环境、SAC、PPO与评估程序 | 环境实施中，训练尚未开始 | 后续按阶段实施 |
+| 垂直环境、模型与几何 | 19项基础测试与SB3检查通过 | `src/parking_rl/`、`tests/` |
+| SAC、PPO、保存恢复与评估 | 链路实现，短训练测试通过；独立运行核验中 | 下方命令和进度文档 |
 
 初始化阶段只创建文档与版本管理文件。用户现已授权按阶段进入代码实施，实际完成情况以 `PROGRESS.md` 为准。
 
@@ -67,7 +67,65 @@ $$
 | NumPy | 状态计算与数值处理 |
 | 图像与窗口工具 | 灰度观测生成、训练现场展示和回放 |
 
-第一版采用灰度图与 6 维数值状态组成的混合观测，默认 Pillow 生成图像、OpenCV 展示训练窗口。算法与环境默认参数见 [技术方案第 10 节](TECHNICAL_PLAN.md#10-第一版默认参数与后续核对)。依赖版本和实际设备在环境准备时记录，目前尚无训练入口。
+第一版采用灰度图与 6 维数值状态组成的混合观测，Pillow 生成图像、OpenCV 展示训练窗口。算法与环境默认参数见 [技术方案第 10 节](TECHNICAL_PLAN.md#10-第一版默认参数与后续核对)。本地当前验证环境为 Python 3.12、PyTorch 2.15.0+cpu、Stable-Baselines3 2.9.2、Gymnasium 1.4.0，完整版本见 `requirements-lock.txt`。
+
+### 5.1 安装与验证
+
+在项目根目录使用标准 Windows CPython 3.12。若 `py -3.12` 不可用，替换为本机 CPython 3.12 的完整路径；不使用 MSYS2 Python 作为本项目解释器。
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt --extra-index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python.exe -m pip install --no-deps -e .
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m parking_rl check-env
+```
+
+锁定文件对应当前 CPU 验证环境。它不启用 CUDA；若之后改装匹配驱动的 GPU 版 PyTorch，应重新记录依赖、设备和测速结果。
+
+### 5.2 训练、恢复与评估
+
+SAC 和 PPO 共用默认配置。先分别执行小规模链路核对：
+
+```powershell
+.\.venv\Scripts\python.exe -m parking_rl train --algorithm sac --steps 1024 --smoke --output output/runs/sac-smoke-001
+.\.venv\Scripts\python.exe -m parking_rl train --algorithm ppo --steps 1024 --smoke --output output/runs/ppo-smoke-001
+```
+
+`--smoke` 使用较小网络和缓冲区，只验证算法更新、保存和恢复，不能与默认网络的正式成绩混用。默认参数试训练示例：
+
+```powershell
+.\.venv\Scripts\python.exe -m parking_rl train --algorithm ppo --steps 20000 --render --output output/runs/ppo-pilot-001
+.\.venv\Scripts\python.exe -m parking_rl train --algorithm sac --steps 300000 --seed 0 --render --output output/runs/sac-seed0-001
+```
+
+默认从阶段 A 开始，验证达到方案规定条件后再切换阶段。窗口中显示真实训练状态，关闭窗口或按 q 只结束展示，训练继续。输出目录必须是新目录，程序拒绝覆盖已有运行。
+
+从既有权重继续训练到新目录：
+
+```powershell
+.\.venv\Scripts\python.exe -m parking_rl train --algorithm sac --steps 1024 --smoke --resume output/runs/sac-smoke-001/model.zip --output output/runs/sac-smoke-resumed-001
+```
+
+恢复会检查算法、smoke模式和环境配置。此接口恢复模型权重、优化器与步数，不恢复经验回放和完整随机数流；SAC 会重新积累经验，不能将其称为逐步完全一致的断点续训。
+
+独立评估使用模型旁的 `config.json`，默认在阶段 C 的固定初值集测试：
+
+```powershell
+.\.venv\Scripts\python.exe -m parking_rl evaluate --algorithm sac --model output/runs/sac-smoke-001/model.zip --stage C --episodes 100 --output output/evaluation/sac-smoke-C-001
+.\.venv\Scripts\python.exe -m parking_rl evaluate --algorithm ppo --model output/runs/ppo-smoke-001/model.zip --stage A --episodes 20 --output output/evaluation/ppo-smoke-A-001
+```
+
+评估保存明确初值、逐步轨迹CSV、逐回合JSON、汇总与第一回合图像，拒绝覆盖已有结果。PPO按完整rollout收集数据，实际步数可能略超请求值；以manifest中的实际步数为准。
+
+### 5.3 场景展示
+
+```powershell
+.\.venv\Scripts\python.exe -m parking_rl demo --stage C --render
+.\.venv\Scripts\python.exe -m parking_rl demo --stage A --image output/demo.png
+```
+
+demo使用随机动作检查场景，不是已训练泊车策略。训练画面、独立评估和构造轨迹验证使用不同标签。
 
 ## 6. 总体工作流程
 
@@ -87,7 +145,7 @@ $$
 
 ## 7. 项目结构
 
-当前实际文件：
+核心目录：
 
 ```text
 parking-rl-control/
@@ -96,13 +154,29 @@ parking-rl-control/
 ├─ PROGRESS.md
 ├─ .gitignore
 ├─ .gitattributes
+├─ pyproject.toml
+├─ requirements-lock.txt
+├─ config/
+│  └─ default.json
+├─ src/parking_rl/
+│  ├─ config.py
+│  ├─ dynamics.py
+│  ├─ geometry.py
+│  ├─ env.py
+│  ├─ rendering.py
+│  ├─ training.py
+│  ├─ evaluation.py
+│  └─ __main__.py
+├─ tests/
 └─ docs/
+   ├─ experiments/
+   │  └─ geometry-validation.json
    └─ assets/
       ├─ vertical-parking-proposal.png
       └─ vertical-parking-grayscale.png
 ```
 
-上方为初始化文档结构。现另有 `pyproject.toml`、`src/parking_rl/` 和 `tests/`，当前实现模型、动作限制和几何检查。完整模块规划见技术方案，尚未实现的功能以进度文档为准。
+`.venv/` 和 `output/` 均为本地目录，不随 Git 上传。每次运行的manifest记录有效超参数、设备、依赖版本、请求与实际步数、源码提交和是否有未提交变更。
 
 ## 8. 仿真与训练展示约定
 
@@ -112,7 +186,8 @@ parking-rl-control/
 
 ## 9. 结果与约束说明
 
-- 当前没有训练曲线、成功率、模型权重或性能结论。
+- 当前没有正式多种子策略性能结论，实际试运行记录见进度文档。
+- [54条构造轨迹验证](docs/experiments/geometry-validation.json)仅说明代表初值存在可行控制序列，54/54不属于强化学习成功率。
 - “初始位置任意”将在明确的可行初值域内测试；空间不足或不可达状态需报告失败。
 - 速度、转角和输入边界通过动作与积分机制处理。道路或邻车碰撞的学习惩罚不构成严格安全保证。
 - 完整车身超出 x∈[-9,9]、y∈[0,12] m 场景边界，或进入场景内非行驶区，立即失败并终止回合。保留实际状态，不把位置裁回边界。
