@@ -2,7 +2,7 @@
 
 智能控制课程自动泊车项目。使用 Python 建立二维灰度泊车环境，采用 SAC 和 PPO 学习加速度、前轮转角速度控制，在固定邻车和道路约束下完成倒车入库。先实现垂直泊车，再扩展平行泊车。
 
-当前阶段：垂直环境和训练链路验证。已实现运动学、车身几何、混合观测、奖励、边界终止、SAC/PPO训练与模型恢复评估入口；当前 Conda/CUDA 环境中36项自动测试和SB3环境检查通过。正式多种子训练与平行泊车尚未完成，不能把构造轨迹或短运行当作学习策略验收。
+当前阶段：垂直环境和训练链路验证。已实现运动学、车身几何、混合观测、奖励、边界终止、SAC/PPO训练、终端进度统计与模型恢复评估入口；当前 Conda/CUDA 环境中40项自动测试通过。正式多种子训练与平行泊车尚未完成，不能把构造轨迹或短运行当作学习策略验收。
 
 ## 1. 任务描述
 
@@ -18,7 +18,7 @@
 
 | 内容 | 状态 | 入口 |
 |---|---|---|
-| 总体实现流程、默认参数与阶段验收 | v0.3，已实现垂直环境与训练入口，补充 Conda 配置约定 | [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md) |
+| 总体实现流程、默认参数与阶段验收 | v0.4，含垂直环境、训练入口、终端统计和Conda配置约定 | [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md) |
 | 当前进度、证据、待办与更新记录 | 持续维护 | [PROGRESS.md](PROGRESS.md) |
 | 代码文件职责与调用关系 | 覆盖全部源码和测试文件 | [第7节](#7-项目结构与代码文件说明) |
 | 可调参数、默认值、作用与修改方法 | 按现有实现整理 | [参数手册](docs/PARAMETERS.md) |
@@ -140,7 +140,7 @@ parking-rl check-env
 parking-rl --help
 ```
 
-`pip check` 应报告无依赖冲突，测试应全部通过，`check-env` 应完成环境检查。GPU 版还应输出 `CUDA available: True` 和显卡名称；若为 False，先核对安装的 PyTorch、当前解释器和驱动，再开始 GPU 训练。当前CUDA环境的测试基线为36项通过；没有CUDA时，2项GPU训练用例会自动跳过。新安装或依赖变更后仍需以本机实际验证为准。
+`pip check` 应报告无依赖冲突，测试应全部通过，`check-env` 应完成环境检查。GPU 版还应输出 `CUDA available: True` 和显卡名称；若为 False，先核对安装的 PyTorch、当前解释器和驱动，再开始 GPU 训练。当前CUDA环境的测试基线为40项通过；没有CUDA时，2项GPU训练用例会自动跳过。新安装或依赖变更后仍需以本机实际验证为准。
 
 保存恢复测试分别覆盖CPU训练和CUDA训练后恢复到CPU：先严格核对权重，再在同一设备比较推理输出。`deterministic=True` 固定动作选择方式，CPU与GPU的浮点计算仍可能有微小差异，不能据此认定模型保存失败。[PyTorch数值精度说明](https://docs.pytorch.org/docs/main/notes/numerical_accuracy.html)
 
@@ -173,6 +173,20 @@ parking-rl train --algorithm sac --steps 300000 --seed 0 --render --output outpu
 ```
 
 默认从阶段 A 开始，验证达到方案规定条件后再切换阶段。窗口中显示真实训练状态，关闭窗口或按 q 只结束展示，训练继续。输出目录必须是新目录，程序拒绝覆盖已有运行。
+
+终端在启动时输出算法、设备、种子和预算，在累计环境步数每到1000的倍数时输出进度条快照与统计，结束或中断时补充最后状态。统计按最近最多100个已结束的训练回合计算：
+
+| 输出字段 | 含义 |
+|---|---|
+| `steps` / `total_steps` | 本次新增步数/请求预算，以及模型累计环境步数；恢复时分开计算，PPO超出请求预算时保留实际步数 |
+| `elapsed` / `ETA` / `speed` | 现实耗时、估计剩余现实时间和每秒环境步数，区别于单回合仿真时间 |
+| `episodes` / `recent_episodes` | 本次已结束回合总数，以及当前统计窗口的回合数 |
+| `return_mean` | 窗口内平均回合累计奖励 |
+| `success` / `collision` / `out_of_bounds` / `timeout` | 按终止原因统计的窗口内比例，越界合并场景边界和非行驶区两类 |
+| `duration_mean` | 平均每回合仿真时长，单位s |
+| `position_error_mean` / `heading_error_mean` | 平均终端后轴位置误差m、平均终端航向误差deg |
+
+尚未结束任何回合时，回报和成功率显示 `n/a`。训练统计包含探索动作及可能的旧阶段混采，与独立评估分开解释；每10000步的验证另输出 `VALIDATION START/RESULT`，课程升级另输出提示。新代码在下一次启动训练时加载，已经运行的进程继续使用原先加载的代码。
 
 从既有权重继续训练到新目录：
 
@@ -304,12 +318,12 @@ parking-rl-control/
 | [src/parking_rl/geometry.py](src/parking_rl/geometry.py) | `Scene.vertical()`、`footprint()`、`assess_state()` | 创建道路、车位和邻车多边形；以后轴为参考计算完整车身，判断碰撞、场景越界和驶出行驶区；修改场景布局时从这里入手 |
 | [src/parking_rl/env.py](src/parking_rl/env.py) | `ParkingEnv` | 组织 `reset/step/render/close`，采样初值，生成混合观测，执行子步检查，计算奖励和入库/失败终止；修改奖励、课程初值和终止逻辑时查看这里 |
 | [src/parking_rl/rendering.py](src/parking_rl/rendering.py) | `gray_image()`、`display_frame()` | Pillow绘制策略灰度观测；另生成供人观看的轨迹和状态面板。面板文字与轨迹不会加入策略图像；调整图像样式或展示排版时修改这里 |
-| [src/parking_rl/training.py](src/parking_rl/training.py) | `_settings()`、`build_model()`、`RunCallback`、`train_run()` | 设置 SAC/PPO 超参数和网络，创建模型与训练回调，执行阶段验证、保存和恢复；学习率、网络、回放容量及课程切换阈值在这里调整 |
+| [src/parking_rl/training.py](src/parking_rl/training.py) | `_settings()`、`build_model()`、`RunCallback`、`train_run()` | 设置SAC/PPO超参数和网络，每1000步打印进度及近期训练统计，执行阶段验证、保存和恢复；学习率、网络、回放容量及课程切换阈值在这里调整 |
 | [src/parking_rl/evaluation.py](src/parking_rl/evaluation.py) | `make_initial_states()`、`evaluate_model()` | 生成固定种子的评估初值，以确定性动作独立评估，汇总成功率、误差、约束和推理耗时；当前同时保存逐回合结果、轨迹和首例图像 |
 | [src/parking_rl/provenance.py](src/parking_rl/provenance.py) | `file_sha256()`、`policy_sha256()`、`save_checkpoint()` | 计算文件/策略指纹，先写临时文件再替换模型及状态文件，记录配置和课程状态，支撑恢复与结果追溯；通常无需在调参时修改 |
 | [tests/test_dynamics_geometry.py](tests/test_dynamics_geometry.py) | 运动学与几何测试 | 核对解析运动、倒车转向、动作限制、后轴参考、整车越界、交叉碰撞、非凸道路和配置拒绝 |
 | [tests/test_env.py](tests/test_env.py) | 环境行为测试 | 核对随机种子、观测、同步时钟、首个失败子步、成功保持、任务期限及非法状态/动作 |
-| [tests/test_training.py](tests/test_training.py) | 训练与评估集成测试 | 核对两算法CPU/CUDA训练后的权重与CPU推理恢复、输出目录保护、评估身份/配置、模型指纹和课程检查点；短学习只验证程序链路 |
+| [tests/test_training.py](tests/test_training.py) | 训练与评估集成测试 | 核对两算法CPU/CUDA训练后的权重与CPU推理恢复、终端统计窗口和恢复进度、输出目录保护、评估身份/配置、模型指纹和课程检查点；短学习只验证程序链路 |
 
 ### 7.2 配置文件与调用关系
 

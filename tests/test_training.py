@@ -63,14 +63,94 @@ def test_evaluation_uses_explicit_initial_states_and_saves_each_episode(tmp_path
     assert (output/'trajectory_000.csv').is_file()
 
 
-def test_resume_keeps_weights_and_counts_additional_steps(tmp_path):
+def test_resume_keeps_weights_and_counts_additional_steps(tmp_path,capsys):
     first=tmp_path/'first'
     second=tmp_path/'second'
     train_run('ppo',first,steps=16,seed=1,smoke=True)
+    capsys.readouterr()
     result=train_run('ppo',second,steps=8,seed=1,smoke=True,resume=first/'model.zip')
     assert result['initial_environment_steps']==16
     assert result['additional_environment_steps']==8
     assert result['actual_environment_steps']==24
+    output=capsys.readouterr().out
+    assert 'steps=0/8' in output
+    assert 'steps=8/8' in output
+    assert 'total_steps=24' in output
+
+
+def _completed_episode(reason,episode_return,position_error):
+    return {'termination_reason':reason,'sim_time':.2,'episode_return':episode_return,'stage':'A',
+            'position_error_m':position_error,'heading_error_rad':0.,'max_state_violation':0.,
+            'world_violation_m':0.,'max_speed_violation_mps':0.,'max_steering_violation_rad':0.,
+            'collision':reason=='collision','scene_out_of_bounds':reason=='scene_out_of_bounds',
+            'road_out_of_bounds':reason=='road_out_of_bounds'}
+
+
+def test_progress_reports_training_statistics_at_1000_steps_not_each_episode(tmp_path,capsys):
+    env=ParkingEnv()
+    try:
+        model=build_model('ppo',env,smoke=True,device='cpu')
+        callback=RunCallback(tmp_path,EnvConfig())
+        callback.init_callback(model)
+        callback.on_training_start({'total_timesteps':1024,'infos':[]},{})
+        startup=capsys.readouterr().out
+        assert 'TRAIN START' in startup and 'steps=0/1024' in startup
+        assert 'recent_episodes=0' in startup and 'return_mean=n/a' in startup
+
+        model.num_timesteps=999
+        callback.locals['infos']=[_completed_episode('success',100.,.1)]
+        callback.on_step()
+        assert capsys.readouterr().out==''
+
+        model.num_timesteps=1000
+        callback.locals['infos']=[_completed_episode('timeout',-20.,.5)]
+        callback.on_step()
+        output=capsys.readouterr().out
+        assert '97.7%' in output and 'steps=1000/1024' in output
+        assert 'episodes=2' in output and 'recent_episodes=2' in output
+        assert 'return_mean=40.000' in output
+        assert 'success=50.0%' in output and 'timeout=50.0%' in output
+        assert 'position_error_mean=0.300m' in output
+    finally:
+        env.close()
+
+
+def test_progress_uses_last_100_completed_episodes_and_preserves_partial_progress(tmp_path,capsys):
+    env=ParkingEnv()
+    try:
+        model=build_model('ppo',env,smoke=True,device='cpu')
+        callback=RunCallback(tmp_path,EnvConfig())
+        callback.init_callback(model)
+        callback.on_training_start({'total_timesteps':200,'infos':[]},{})
+        capsys.readouterr()
+        for step in range(1,102):
+            model.num_timesteps=step
+            callback.locals['infos']=[_completed_episode('success',100.,.1) if step==1
+                                     else _completed_episode('timeout',-20.,.5)]
+            callback.on_step()
+        callback.report_progress('interrupted')
+        output=capsys.readouterr().out
+        assert 'TRAIN INTERRUPTED' in output
+        assert '50.5%' in output and 'steps=101/200' in output
+        assert 'episodes=101' in output and 'recent_episodes=100' in output
+        assert 'return_mean=-20.000' in output
+        assert 'success=0.0%' in output and 'timeout=100.0%' in output
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize('algorithm,requested_steps',[('sac',16),('ppo',9)])
+def test_short_training_reports_start_final_progress_and_completed_episode_statistics(tmp_path,capsys,algorithm,requested_steps):
+    result=train_run(algorithm,tmp_path/'run',steps=requested_steps,smoke=True,
+                     config=replace(EnvConfig(),max_time=.2),device='cpu')
+    output=capsys.readouterr().out
+    assert f'algorithm={algorithm.upper()}' in output
+    assert 'TRAIN START' in output and 'TRAIN FINISHED' in output
+    assert f'steps=0/{requested_steps}' in output and f'steps=16/{requested_steps}' in output
+    assert result['actual_environment_steps']==16
+    assert '100.0%' in output and '177.8%' not in output
+    assert 'episodes=8' in output and 'recent_episodes=8' in output
+    assert 'timeout=100.0%' in output
 
 
 def test_evaluation_does_not_overwrite_partial_results(tmp_path):

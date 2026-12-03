@@ -1,4 +1,5 @@
 """SAC/PPO training entry points."""
+from collections import Counter, deque
 from datetime import datetime, timezone
 import importlib.metadata
 import json
@@ -43,6 +44,48 @@ class RunCallback(BaseCallback):
         self.mix=False
         self.streak=0
         self.best=-1.
+        self.recent_episodes=deque(maxlen=100)
+        self.completed_episodes=0
+        self.progress_started=None
+
+    def _on_training_start(self):
+        self.initial_steps=self.model.num_timesteps
+        self.requested_steps=self.locals['total_timesteps']-self.initial_steps
+        self.progress_started=time.perf_counter()
+        print(f'TRAIN START | algorithm={type(self.model).__name__.upper()} | device={self.model.device}'
+              f' | seed={self.model.seed} | stage={self.stage} | initial_steps={self.initial_steps}'
+              f' | requested_steps={self.requested_steps}',flush=True)
+        self.report_progress()
+
+    def report_progress(self,status=None):
+        if self.progress_started is None:
+            return
+        total_steps=self.model.num_timesteps
+        completed=max(0,total_steps-self.initial_steps)
+        fraction=min(completed/max(self.requested_steps,1),1.)
+        filled=int(20*fraction)
+        bar='#'*filled+'-'*(20-filled)
+        elapsed=max(0.,time.perf_counter()-self.progress_started)
+        speed=completed/elapsed if elapsed else 0.
+        eta=f'{max(0,self.requested_steps-completed)/speed:.1f}s' if speed else 'n/a'
+        label=f'TRAIN {status.upper()}' if status else 'TRAIN PROGRESS'
+        print(f'{label} [{bar}] {fraction:.1%} | steps={completed}/{self.requested_steps}'
+              f' | total_steps={total_steps} | stage={self.stage} | elapsed={elapsed:.1f}s'
+              f' | ETA={eta} | speed={speed:.1f} step/s | episodes={self.completed_episodes}',flush=True)
+        count=len(self.recent_episodes)
+        if not count:
+            print('TRAIN STATS | recent_episodes=0 | return_mean=n/a | success=n/a'
+                  ' | waiting for completed episodes',flush=True)
+            return
+        reasons=Counter(row['termination_reason'] for row in self.recent_episodes)
+        mean=lambda key:float(np.mean([row[key] for row in self.recent_episodes]))
+        out_of_bounds=reasons['scene_out_of_bounds']+reasons['road_out_of_bounds']
+        print(f'TRAIN STATS | recent_episodes={count} | return_mean={mean("episode_return"):.3f}'
+              f' | success={reasons["success"]/count:.1%} | collision={reasons["collision"]/count:.1%}'
+              f' | out_of_bounds={out_of_bounds/count:.1%} | timeout={reasons["timeout"]/count:.1%}'
+              f' | duration_mean={mean("sim_time"):.2f}s'
+              f' | position_error_mean={mean("position_error_m"):.3f}m'
+              f' | heading_error_mean={np.degrees(mean("heading_error_rad")):.2f}deg',flush=True)
 
     def curriculum_state(self):
         return {'stage':self.stage,'mix':self.mix,'streak':self.streak,'best':self.best}
@@ -58,13 +101,16 @@ class RunCallback(BaseCallback):
                                                   'world_violation_m','max_speed_violation_mps','max_steering_violation_rad',
                                                   'collision','scene_out_of_bounds','road_out_of_bounds')}
                 row['environment_steps']=self.num_timesteps
+                self.completed_episodes+=1
+                self.recent_episodes.append(row)
                 with (self.directory/'episodes.jsonl').open('a',encoding='utf-8') as handle:
                     handle.write(json.dumps(row)+'\n')
         if self.render:
             self.training_env.env_method('render')
         if self.num_timesteps%1000==0:
-            print(f'{self.num_timesteps} environment steps | stage {self.stage}',flush=True)
+            self.report_progress()
         if self.num_timesteps%10000==0:
+            print(f'VALIDATION START | total_steps={self.num_timesteps} | stage={self.stage} | episodes=20',flush=True)
             checkpoint_name=f'checkpoint_{self.num_timesteps:09}'
             checkpoint=self.save(checkpoint_name)
             validation_states=make_initial_states(self.config,self.stage,20,10000)
@@ -72,6 +118,9 @@ class RunCallback(BaseCallback):
                                    initial_states=validation_states,stage=self.stage,
                                    model_reference={'checkpoint':checkpoint_name+'.zip',
                                                     'checkpoint_sha256':checkpoint['checkpoint_sha256']})
+            print(f'VALIDATION RESULT | total_steps={self.num_timesteps} | stage={self.stage}'
+                  f' | success={summary["success_rate"]:.1%}'
+                  f' | max_state_violation={summary["max_state_violation"]:.3g}',flush=True)
             improved=summary['success_rate']>self.best
             if improved:
                 self.best=summary['success_rate']
@@ -79,10 +128,12 @@ class RunCallback(BaseCallback):
             if improved:
                 self.save(f'best_{self.stage}')
             if self.streak>=3 and self.stage!='C':
+                previous_stage=self.stage
                 self.stage=chr(ord(self.stage)+1)
                 self.mix=True
                 self.training_env.env_method('set_stage',self.stage,True)
                 self.streak,self.best=0,-1.
+                print(f'CURRICULUM | {previous_stage} -> {self.stage} | previous_stage_sampling=20%',flush=True)
             self.save('latest')
             (self.directory/'progress.json').write_text(json.dumps({'environment_steps':self.num_timesteps,
                 'stage':self.stage,'streak':self.streak,'latest_validation':summary},indent=2),encoding='utf-8')
@@ -170,5 +221,6 @@ def train_run(algorithm,output,steps=300000,seed=0,smoke=False,config=None,rende
         manifest['elapsed_seconds']=time.perf_counter()-started
         manifest['final_stage']=callback.stage
         (output/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
+        callback.report_progress(manifest['status'])
         wrapped.close()
     return manifest
