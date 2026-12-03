@@ -2,7 +2,7 @@
 
 智能控制课程自动泊车项目。使用 Python 建立二维灰度泊车环境，采用 SAC 和 PPO 学习加速度、前轮转角速度控制，在固定邻车和道路约束下完成倒车入库。先实现垂直泊车，再扩展平行泊车。
 
-当前阶段：垂直环境和训练链路验证。已实现运动学、车身几何、混合观测、奖励、边界终止、SAC/PPO训练与模型恢复评估入口；原 CPU 环境中34项测试通过。现改用 Conda，由使用者按第5节手动创建环境并重新验证。正式多种子训练与平行泊车尚未完成，不能把构造轨迹或短运行当作学习策略验收。
+当前阶段：垂直环境和训练链路验证。已实现运动学、车身几何、混合观测、奖励、边界终止、SAC/PPO训练与模型恢复评估入口；当前 Conda/CUDA 环境中36项自动测试和SB3环境检查通过。正式多种子训练与平行泊车尚未完成，不能把构造轨迹或短运行当作学习策略验收。
 
 ## 1. 任务描述
 
@@ -140,7 +140,9 @@ parking-rl check-env
 parking-rl --help
 ```
 
-`pip check` 应报告无依赖冲突，测试应全部通过，`check-env` 应完成环境检查。GPU 版还应输出 `CUDA available: True` 和显卡名称；若为 False，先核对安装的 PyTorch、当前解释器和驱动，再开始 GPU 训练。旧 CPU 环境的测试基线为34项通过，不能直接当作这次 Conda 安装的验证结果。
+`pip check` 应报告无依赖冲突，测试应全部通过，`check-env` 应完成环境检查。GPU 版还应输出 `CUDA available: True` 和显卡名称；若为 False，先核对安装的 PyTorch、当前解释器和驱动，再开始 GPU 训练。当前CUDA环境的测试基线为36项通过；没有CUDA时，2项GPU训练用例会自动跳过。新安装或依赖变更后仍需以本机实际验证为准。
+
+保存恢复测试分别覆盖CPU训练和CUDA训练后恢复到CPU：先严格核对权重，再在同一设备比较推理输出。`deterministic=True` 固定动作选择方式，CPU与GPU的浮点计算仍可能有微小差异，不能据此认定模型保存失败。[PyTorch数值精度说明](https://docs.pytorch.org/docs/main/notes/numerical_accuracy.html)
 
 **第6步：显示场景，再开始训练。**
 
@@ -307,7 +309,7 @@ parking-rl-control/
 | [src/parking_rl/provenance.py](src/parking_rl/provenance.py) | `file_sha256()`、`policy_sha256()`、`save_checkpoint()` | 计算文件/策略指纹，先写临时文件再替换模型及状态文件，记录配置和课程状态，支撑恢复与结果追溯；通常无需在调参时修改 |
 | [tests/test_dynamics_geometry.py](tests/test_dynamics_geometry.py) | 运动学与几何测试 | 核对解析运动、倒车转向、动作限制、后轴参考、整车越界、交叉碰撞、非凸道路和配置拒绝 |
 | [tests/test_env.py](tests/test_env.py) | 环境行为测试 | 核对随机种子、观测、同步时钟、首个失败子步、成功保持、任务期限及非法状态/动作 |
-| [tests/test_training.py](tests/test_training.py) | 训练与评估集成测试 | 核对两算法更新与保存恢复、输出目录保护、评估身份/配置、模型指纹和课程检查点；短学习只验证程序链路 |
+| [tests/test_training.py](tests/test_training.py) | 训练与评估集成测试 | 核对两算法CPU/CUDA训练后的权重与CPU推理恢复、输出目录保护、评估身份/配置、模型指纹和课程检查点；短学习只验证程序链路 |
 
 ### 7.2 配置文件与调用关系
 

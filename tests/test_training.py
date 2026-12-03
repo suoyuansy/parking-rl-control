@@ -6,6 +6,7 @@ import sys
 from dataclasses import replace
 import numpy as np
 import pytest
+import torch
 from parking_rl.config import EnvConfig
 from parking_rl.env import ParkingEnv
 from parking_rl.training import build_model, train_run, RunCallback
@@ -13,15 +14,31 @@ from parking_rl.evaluation import evaluate_model
 
 
 @pytest.mark.parametrize('algorithm',['sac','ppo'])
-def test_short_learning_save_reload_preserves_deterministic_action(tmp_path,algorithm):
+@pytest.mark.parametrize('training_device',[
+    'cpu',
+    pytest.param('cuda',marks=pytest.mark.skipif(not torch.cuda.is_available(),reason='CUDA is not available')),
+])
+def test_short_learning_save_reload_preserves_deterministic_action(tmp_path,algorithm,training_device):
     env = ParkingEnv()
-    model = build_model(algorithm,env,seed=3,smoke=True)
-    model.learn(16)
-    obs,_ = env.reset(seed=77)
-    before = model.predict(obs,deterministic=True)[0]
-    model.save(tmp_path/'model')
-    restored = type(model).load(tmp_path/'model.zip',device='cpu')
-    np.testing.assert_allclose(before,restored.predict(obs,deterministic=True)[0],atol=1e-6)
+    try:
+        model = build_model(algorithm,env,seed=3,smoke=True,device=training_device)
+        model.learn(16)
+        obs,_ = env.reset(seed=77)
+        expected_weights = {name:value.detach().cpu().clone() for name,value in model.policy.state_dict().items()}
+        model.save(tmp_path/'model')
+        restored = type(model).load(tmp_path/'model.zip',device='cpu')
+        restored_weights = restored.policy.state_dict()
+        assert restored_weights.keys() == expected_weights.keys()
+        for name,expected in expected_weights.items():
+            assert torch.equal(expected,restored_weights[name].detach().cpu()),name
+
+        # Compare inference on the same device: CPU/CUDA kernels may round differently.
+        # Moving the original policy after saving also checks CUDA checkpoints on CPU.
+        model.policy.to(restored.device)
+        before = model.predict(obs,deterministic=True)[0]
+        np.testing.assert_allclose(before,restored.predict(obs,deterministic=True)[0],atol=1e-6)
+    finally:
+        env.close()
 
 
 def test_training_run_refuses_to_overwrite_and_records_real_metrics(tmp_path):
