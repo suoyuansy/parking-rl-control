@@ -20,6 +20,9 @@
 |---|---|---|
 | 总体实现流程、默认参数与阶段验收 | v0.3，已实现垂直环境与训练入口，补充 Conda 配置约定 | [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md) |
 | 当前进度、证据、待办与更新记录 | 持续维护 | [PROGRESS.md](PROGRESS.md) |
+| 代码文件职责与调用关系 | 覆盖全部源码和测试文件 | [第7节](#7-项目结构与代码文件说明) |
+| 可调参数、默认值、作用与修改方法 | 按现有实现整理 | [参数手册](docs/PARAMETERS.md) |
+| 课程原始任务 | 原始Word文件随仓库归档，本项目对应题目一 | [20261118-《智能控制》课外作业.doc](docs/assignment/20261118-《智能控制》课外作业.doc) |
 | 垂直泊车场景草图 | 已绘制；54条代表初值的构造轨迹另有验证记录 | [场景说明图](docs/assets/vertical-parking-proposal.png) |
 | 垂直环境、模型与几何 | 19项基础测试与SB3检查通过 | `src/parking_rl/`、`tests/` |
 | SAC、PPO、保存恢复与评估 | 实际链路运行完成，策略尚未达标 | [首轮试运行报告](docs/experiments/PILOT_REPORT.md) |
@@ -199,6 +202,37 @@ parking-rl demo --stage A --image output/demo.png
 
 demo使用随机动作检查场景，不是已训练泊车策略。训练画面、独立评估和构造轨迹验证使用不同标签。
 
+### 5.4 修改参数并使其生效
+
+当前配置分为以下几类，修改位置不同：
+
+| 调整内容 | 修改位置 | 示例与作用 |
+|---|---|---|
+| 算法、训练预算、种子、设备 | 命令行 | `--algorithm sac`、`--steps 300000`、`--seed 0`、`--device cuda` |
+| 车辆尺寸、速度和转角限制 | JSON 配置 | `wheelbase`、`width`、`v_min`、`steering_max`，定义车辆与控制能力 |
+| 仿真时间与成功条件 | JSON 配置 | `control_dt`、`integration_dt`、`max_time`、各项 `*_tolerance`、`hold_steps` |
+| 图像大小、折扣率、初始阶段 | JSON 配置 | `image_width`、`image_height`、`gamma`、`stage` |
+| 学习率、网络、SAC/PPO超参数 | `training.py` 的 `_settings()` | 当前尚未提供这些项目的 JSON 字段或命令行选项 |
+| 奖励权重 | `env.py` 的 `_potential()`、`step()` | 塑形、时间、输入幅度、平滑性和终端奖惩 |
+| 道路、车位和邻车位置 | `geometry.py` 的 `Scene.vertical()` | 当前为源码中的固定场景 |
+| 各阶段初值、课程切换、窗口刷新 | `env.py`、`training.py` | 当前为源码中的固定范围与阈值 |
+
+**修改 JSON 后必须通过 `--config` 指定文件。** 普通新运行未指定配置时使用 `EnvConfig` 的内置默认值，不会自动读取 `config/default.json`。推荐先复制一份实验配置：
+
+```powershell
+Copy-Item -LiteralPath config/default.json -Destination config/experiment.json
+```
+
+在 VS Code 中打开 `config/experiment.json`，例如将 `max_time` 从 `30.0` 改为 `40.0`，其余值保持不变，然后运行：
+
+```powershell
+parking-rl check-env --config config/experiment.json
+parking-rl demo --config config/experiment.json --stage A --render
+parking-rl train --algorithm sac --config config/experiment.json --steps 300000 --seed 0 --output output/runs/sac-experiment-001
+```
+
+这里 `max_time` 的单位是仿真秒，改变的是单回合期限；`--steps` 是整次训练收集的环境步数。`--stage` 会覆盖配置中的初始阶段。恢复与评估优先使用模型旁保存的配置，具体优先级、完整参数表、单位、约束和调整建议见 [参数手册](docs/PARAMETERS.md)。这些命令是使用示例，本轮未执行训练或更改默认配置。
+
 ## 6. 总体工作流程
 
 | 阶段 | 工作内容 | 验收重点 |
@@ -215,39 +249,91 @@ demo使用随机动作检查场景，不是已训练泊车策略。训练画面�
 
 每阶段的产物、验证方法和进入下一阶段的条件见 [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md)。
 
-## 7. 项目结构
+## 7. 项目结构与代码文件说明
 
-核心目录：
+项目采用 `src` 目录布局，分别维护仿真与学习代码、实验配置、自动测试和项目文档。目录及主要文件职责如下：
 
 ```text
 parking-rl-control/
-├─ README.md
-├─ TECHNICAL_PLAN.md
-├─ PROGRESS.md
-├─ .gitignore
-├─ .gitattributes
-├─ pyproject.toml
+├─ README.md                         # 项目概述、安装、运行及代码导航
+├─ TECHNICAL_PLAN.md                  # 模型、技术路线与阶段验收要求
+├─ PROGRESS.md                        # 实施进度、验证证据与后续任务
+├─ .gitignore                        # 本地环境、缓存和实验产物的忽略规则
+├─ .gitattributes                    # 文本换行与二进制文件处理规则
+├─ pyproject.toml                    # 包元数据、依赖、命令入口和测试配置
 ├─ config/
-│  └─ default.json
+│  └─ default.json                   # 环境默认参数示例
 ├─ src/parking_rl/
-│  ├─ config.py
-│  ├─ dynamics.py
-│  ├─ geometry.py
-│  ├─ env.py
-│  ├─ rendering.py
-│  ├─ training.py
-│  ├─ evaluation.py
-│  └─ __main__.py
+│  ├─ __init__.py                    # Python包初始化
+│  ├─ __main__.py                    # 命令解析与功能分派
+│  ├─ config.py                      # 参数定义、JSON加载及合法性检查
+│  ├─ dynamics.py                    # 车辆运动学积分与输入限制
+│  ├─ geometry.py                    # 场景、车身及碰撞和边界判定
+│  ├─ env.py                         # Gymnasium环境、奖励和终止逻辑
+│  ├─ rendering.py                   # 策略灰度观测与可视化画面
+│  ├─ training.py                    # SAC/PPO训练、课程验证和恢复
+│  ├─ evaluation.py                  # 固定初值下的独立评估与结果汇总
+│  └─ provenance.py                  # 模型指纹、检查点及状态元数据
 ├─ tests/
+│  ├─ test_dynamics_geometry.py      # 运动学、动作边界与几何测试
+│  ├─ test_env.py                    # 观测、时钟、奖励和终止行为测试
+│  └─ test_training.py               # 训练、恢复及评估链路测试
 └─ docs/
+   ├─ PARAMETERS.md                  # 参数默认值、单位、作用和调整方法
+   ├─ assignment/
+   │  └─ 20261118-《智能控制》课外作业.doc  # 课程原始任务
    ├─ experiments/
-   │  └─ geometry-validation.json
+   │  ├─ geometry-validation.json    # 代表初值构造轨迹的验证摘要
+   │  ├─ pilot-results.json          # 首轮试运行元数据与结果摘要
+   │  └─ PILOT_REPORT.md             # 试运行分析与局限说明
    └─ assets/
-      ├─ vertical-parking-proposal.png
-      └─ vertical-parking-grayscale.png
+      ├─ vertical-parking-proposal.png  # 垂直泊车场景说明图
+      └─ vertical-parking-grayscale.png # 灰度场景草图
 ```
 
-Conda 环境由 Conda 管理，不存放在项目根目录；`output/` 由运行命令按需生成，不随 Git 上传。项目依赖统一声明在 `pyproject.toml`，已移除旧 CPU 环境的冻结清单。每次运行的manifest记录有效超参数、设备、依赖版本、请求与实际步数、源码提交和是否有未提交变更。
+### 7.1 每个 Python 文件的职责
+
+| 文件 | 主要对象或函数 | 职责与修改场景 |
+|---|---|---|
+| [src/parking_rl/__init__.py](src/parking_rl/__init__.py) | 包初始化 | 当前只有包说明，没有仿真逻辑或可调参数 |
+| [src/parking_rl/__main__.py](src/parking_rl/__main__.py) | `main()` | 解析四类子命令，加载配置，分派环境检查、演示、训练和评估；添加命令行选项时修改这里 |
+| [src/parking_rl/config.py](src/parking_rl/config.py) | `EnvConfig`、`load_config()` | 定义24个环境配置字段、默认值和合法性检查，读取 JSON；增加配置字段时同步修改默认 JSON 和参数手册 |
+| [src/parking_rl/dynamics.py](src/parking_rl/dynamics.py) | `integrate()`、`physical_action()` | RK4积分五状态运动学；将两维归一化动作映射为实际加速度和转角速度，并限制速度、转角的下一周期范围 |
+| [src/parking_rl/geometry.py](src/parking_rl/geometry.py) | `Scene.vertical()`、`footprint()`、`assess_state()` | 创建道路、车位和邻车多边形；以后轴为参考计算完整车身，判断碰撞、场景越界和驶出行驶区；修改场景布局时从这里入手 |
+| [src/parking_rl/env.py](src/parking_rl/env.py) | `ParkingEnv` | 组织 `reset/step/render/close`，采样初值，生成混合观测，执行子步检查，计算奖励和入库/失败终止；修改奖励、课程初值和终止逻辑时查看这里 |
+| [src/parking_rl/rendering.py](src/parking_rl/rendering.py) | `gray_image()`、`display_frame()` | Pillow绘制策略灰度观测；另生成供人观看的轨迹和状态面板。面板文字与轨迹不会加入策略图像；调整图像样式或展示排版时修改这里 |
+| [src/parking_rl/training.py](src/parking_rl/training.py) | `_settings()`、`build_model()`、`RunCallback`、`train_run()` | 设置 SAC/PPO 超参数和网络，创建模型与训练回调，执行阶段验证、保存和恢复；学习率、网络、回放容量及课程切换阈值在这里调整 |
+| [src/parking_rl/evaluation.py](src/parking_rl/evaluation.py) | `make_initial_states()`、`evaluate_model()` | 生成固定种子的评估初值，以确定性动作独立评估，汇总成功率、误差、约束和推理耗时；当前同时保存逐回合结果、轨迹和首例图像 |
+| [src/parking_rl/provenance.py](src/parking_rl/provenance.py) | `file_sha256()`、`policy_sha256()`、`save_checkpoint()` | 计算文件/策略指纹，先写临时文件再替换模型及状态文件，记录配置和课程状态，支撑恢复与结果追溯；通常无需在调参时修改 |
+| [tests/test_dynamics_geometry.py](tests/test_dynamics_geometry.py) | 运动学与几何测试 | 核对解析运动、倒车转向、动作限制、后轴参考、整车越界、交叉碰撞、非凸道路和配置拒绝 |
+| [tests/test_env.py](tests/test_env.py) | 环境行为测试 | 核对随机种子、观测、同步时钟、首个失败子步、成功保持、任务期限及非法状态/动作 |
+| [tests/test_training.py](tests/test_training.py) | 训练与评估集成测试 | 核对两算法更新与保存恢复、输出目录保护、评估身份/配置、模型指纹和课程检查点；短学习只验证程序链路 |
+
+### 7.2 配置文件与调用关系
+
+| 文件 | 作用 |
+|---|---|
+| [pyproject.toml](pyproject.toml) | 声明依赖、测试工具、`src` 包布局和 `parking-rl` 命令入口；不是仿真参数表 |
+| [config/default.json](config/default.json) | 与 `EnvConfig` 默认值一致的环境参数示例；通过 `--config` 显式加载 |
+| [docs/PARAMETERS.md](docs/PARAMETERS.md) | 全部环境字段、命令行选项、算法超参数及源码固定设置的解释和修改方法 |
+
+典型训练过程为：`parking-rl` → `__main__.main()` 解析命令和配置 → `training.train_run()` 创建 `ParkingEnv` 与 SB3 模型 → 策略读观测并输出动作 → `env.step()` 调用运动学和几何检查 → 生成奖励及下一观测。训练回调另调用 `evaluation.py` 做独立验证，通过 `provenance.py` 保存模型状态；`rendering.py` 提供策略图像和观看画面。
+
+### 7.3 运行产物与版本管理
+
+项目依赖统一声明在 `pyproject.toml`，Python环境由Conda独立管理。仓库保存源码、配置、自动测试、项目文档、课程原始任务，以及经筛选的场景图和实验摘要。
+
+运行产物写入 `output/`，该目录由程序按需创建，并通过 `.gitignore` 排除在版本管理之外：
+
+| 路径或文件 | 用途 |
+|---|---|
+| `output/runs/<运行名称>/` | 单次训练的模型、配置快照、日志与检查点 |
+| `output/runs/<运行名称>/config.json` | 实际使用的环境参数，供恢复与评估加载 |
+| `output/runs/<运行名称>/manifest.json` | 训练清单：算法设置、实际设备、依赖版本、请求及实际步数、耗时、源码提交与未提交变更状态 |
+| `output/runs/<运行名称>/*.state.json` | 对应检查点的文件指纹、环境配置和课程状态 |
+| `output/evaluation/<评估名称>/` | 独立评估的模型身份、测试初值、逐回合结果和汇总；当前实现还保存轨迹及首例图像 |
+
+原始运行数据与仓库中的筛选摘要通过运行名称、模型指纹和源码提交建立对应关系。已清理的历史原始产物及其可用性在进度文档和相应实验报告中注明。
 
 ## 8. 仿真与训练展示约定
 
@@ -276,7 +362,7 @@ Conda 环境由 Conda 管理，不存放在项目根目录；`output/` 由运行
 ## 11. 参考资料
 
 - [lunar-rpc-localization](https://github.com/suoyuansy/lunar-rpc-localization)：参考 README 的编号结构、目录说明，以及技术方案和进度文档的组织方式。
-- 课程原始任务：`20261118-《智能控制》课外作业 (1).doc`，题目一；原课件与作业文件不随本仓库上传。
+- 课程原始任务：[20261118-《智能控制》课外作业.doc](docs/assignment/20261118-《智能控制》课外作业.doc)，本项目对应题目一。
 - [Conda 环境创建与管理](https://docs.conda.io/projects/conda/en/latest/user-guide/tasks/manage-environments.html)
 - [VS Code Python 解释器选择](https://code.visualstudio.com/docs/python/environments)
 - [PyTorch 官方安装说明](https://pytorch.org/get-started/locally/)
