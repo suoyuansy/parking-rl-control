@@ -36,8 +36,12 @@ def main():
     evaluate.add_argument('--algorithm',choices=['sac','ppo'],required=True)
     evaluate.add_argument('--output',type=Path,required=True)
     evaluate.add_argument('--episodes',type=int,default=100)
+    evaluate.add_argument('--allow-config-change',action='store_true',help='Explicitly label an evaluation with altered physical configuration')
     args=parser.parse_args()
-    config=load_config(args.config)
+    config_path=args.config
+    if args.command=='train' and args.resume and config_path is None:
+        config_path=args.resume.parent/'config.json'
+    config=load_config(config_path)
     if args.stage:
         config=replace(config,stage=args.stage)
     if args.command=='check-env':
@@ -51,14 +55,29 @@ def main():
     elif args.command=='evaluate':
         from stable_baselines3 import SAC,PPO
         from .evaluation import evaluate_model
+        from .provenance import file_sha256
+        saved=args.model.parent/'config.json'
+        expected_config=load_config(saved) if saved.is_file() else None
         if args.config is None:
-            saved=args.model.parent/'config.json'
-            if not saved.is_file():
+            if expected_config is None:
                 parser.error('Supply --config or keep config.json next to the checkpoint')
-            config=load_config(saved)
+            config=expected_config
+        altered=(expected_config is not None and
+                 {k:v for k,v in config.to_dict().items() if k!='stage'}!=
+                 {k:v for k,v in expected_config.to_dict().items() if k!='stage'})
+        if altered and not args.allow_config_change:
+            parser.error('Evaluation config differs from checkpoint config; use --allow-config-change to label this experiment')
+        manifest_path=args.model.parent/'manifest.json'
+        source=json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.is_file() else {}
+        if source.get('algorithm',args.algorithm)!=args.algorithm:
+            parser.error('Requested algorithm differs from checkpoint manifest')
+        reference={'checkpoint':args.model.name,'checkpoint_sha256':file_sha256(args.model),
+                   'source_run':args.model.parent.name,'source_git_commit':source.get('git_commit'),
+                   'configuration_changed':altered,
+                   'checkpoint_config':None if expected_config is None else expected_config.to_dict()}
         stage=args.stage or 'C'
         model={'sac':SAC,'ppo':PPO}[args.algorithm].load(args.model,device='auto')
-        print(json.dumps(evaluate_model(model,config,args.output,stage=stage,episodes=args.episodes),indent=2))
+        print(json.dumps(evaluate_model(model,config,args.output,stage=stage,episodes=args.episodes,model_reference=reference),indent=2))
     else:
         env=ParkingEnv(config,render_mode='human' if args.render else 'rgb_array')
         obs,info=env.reset(seed=args.seed)

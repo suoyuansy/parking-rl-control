@@ -30,6 +30,8 @@ class ParkingEnv(gym.Env):
         self._viewer_created = False
         self._viewer_closed = False
         self._last_display_time = 0.
+        self._pending_terminal_frame = None
+        self.episode_id = 0
         self.mode_label = 'demo'
 
     def set_stage(self, stage, mix=False):
@@ -72,6 +74,7 @@ class ParkingEnv(gym.Env):
         else:
             raise ValueError('Could not sample a valid initial state')
         self.vehicle_state = z.copy()
+        self.episode_id += 1
         self.sim_time = 0.
         self.control_steps = 0
         self.hold_count = 0
@@ -80,6 +83,8 @@ class ParkingEnv(gym.Env):
         self.episode_return = 0.
         self.min_clearance = geometry['obstacle_clearance_m']
         self.max_violation = 0.
+        self.max_speed_violation = 0.
+        self.max_steering_violation = 0.
         self.trajectory = [z[:2].copy()]
         self._done = False
         self.last_info = self._info(None,geometry,np.zeros(2),{},0.)
@@ -109,7 +114,9 @@ class ParkingEnv(gym.Env):
                 'physical_action':control.copy(),'reward_terms':terms,'reward':float(reward),
                 'episode_return':self.episode_return,'stage':self.episode_stage,
                 'min_obstacle_clearance_m':self.min_clearance,'max_state_violation':self.max_violation,
-                'mode':self.mode_label}
+                'max_speed_violation_mps':self.max_speed_violation,
+                'max_steering_violation_rad':self.max_steering_violation,
+                'mode':self.mode_label,'episode_id':self.episode_id}
 
     def step(self,action):
         if self._done:
@@ -127,6 +134,8 @@ class ParkingEnv(gym.Env):
             v,delta = self.vehicle_state[3:]
             violation = max(c.v_min-v,v-c.v_max,abs(delta)-c.steering_max,0.)
             self.max_violation = max(self.max_violation,float(violation))
+            self.max_speed_violation=max(self.max_speed_violation,float(max(c.v_min-v,v-c.v_max,0.)))
+            self.max_steering_violation=max(self.max_steering_violation,float(max(abs(delta)-c.steering_max,0.)))
             if reason:
                 break
         self.sim_time = min(c.max_time,self.sim_time+elapsed)
@@ -154,6 +163,8 @@ class ParkingEnv(gym.Env):
         self.episode_return += reward
         self.trajectory.append(self.vehicle_state[:2].copy())
         self.last_info = self._info(reason,geometry,control,terms,reward)
+        if self._done and self.render_mode=='human' and not self._viewer_closed:
+            self._pending_terminal_frame=display_frame(self.vehicle_state,self.scene,c,self.last_info,self.trajectory)
         return self._observation(),reward,self._done,False,self.last_info.copy()
 
     def render(self):
@@ -173,7 +184,10 @@ class ParkingEnv(gym.Env):
             except cv2.error:
                 self.close()
                 return None
-        frame = display_frame(self.vehicle_state,self.scene,self.config,self.last_info,self.trajectory)
+        frame = self._pending_terminal_frame
+        if frame is None:
+            frame = display_frame(self.vehicle_state,self.scene,self.config,self.last_info,self.trajectory)
+        self._pending_terminal_frame=None
         cv2.imshow(title,cv2.cvtColor(frame,cv2.COLOR_RGB2BGR))
         self._viewer_created = True
         self._last_display_time = time.monotonic()

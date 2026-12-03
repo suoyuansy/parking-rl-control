@@ -1,5 +1,6 @@
 """Independent numerical and geometry fixtures for the vehicle contract."""
 import math
+from dataclasses import replace
 import numpy as np
 import pytest
 from shapely.geometry import Polygon, box
@@ -51,3 +52,9 @@ def test_nonconvex_road_rejects_edge_crossing_outside():
 def test_goal_and_initial_car_are_geometrically_legal():
     for state in [[4.5,8.5,0,0,0], [0,1.4,math.pi/2,0,0]]:
         assert assess_state(np.array(state), Scene.vertical(), EnvConfig())[0] is None
+
+
+@pytest.mark.parametrize('changes',[{'v_max':-.1},{'goal_x':float('nan')},{'image_width':96.5}])
+def test_config_rejects_values_incompatible_with_reset_or_geometry(changes):
+    with pytest.raises(ValueError):
+        replace(EnvConfig(),**changes)

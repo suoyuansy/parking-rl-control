@@ -33,14 +33,19 @@ class EnvConfig:
     stage: str = 'A'
 
     def __post_init__(self):
+        for key in ('hold_steps','image_width','image_height'):
+            if not isinstance(getattr(self,key),int) or isinstance(getattr(self,key),bool):
+                raise ValueError(f'{key} must be an integer')
+        if not all(math.isfinite(getattr(self,key)) for key in ('goal_x','goal_y','goal_heading')):
+            raise ValueError('Goal coordinates and heading must be finite')
         positive = ('wheelbase','front','rear','width','control_dt','integration_dt',
                     'max_time','steering_max','acceleration_max','omega_max',
                     'position_tolerance','heading_tolerance','speed_tolerance',
                     'steering_tolerance')
         if any(not math.isfinite(getattr(self, k)) or getattr(self, k) <= 0 for k in positive):
             raise ValueError('Geometric, timing and bound parameters must be finite and positive')
-        if not self.v_min < self.v_max <= 0 or not 0 < self.gamma < 1:
-            raise ValueError('Require v_min < v_max <= 0 and 0 < gamma < 1')
+        if not self.v_min < self.v_max == 0 or not 0 < self.gamma < 1:
+            raise ValueError('Require v_min < v_max == 0 (stationary reset) and 0 < gamma < 1')
         if self.steering_max >= math.pi / 2 or self.stage not in ('A','B','C'):
             raise ValueError('Invalid steering bound or curriculum stage')
         for ratio in (self.control_dt / self.integration_dt, self.max_time / self.control_dt):
