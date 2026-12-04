@@ -23,7 +23,8 @@ def small_training_settings(monkeypatch):
         values['policy_kwargs']={'features_extractor_kwargs':{'cnn_output_dim':32},'net_arch':[32]}
         values['batch_size']=8
         if algorithm=='sac':
-            values.update(buffer_size=256,learning_starts=8)
+            # Production 32/8 scheduling has its own real-learning tests.
+            values.update(buffer_size=256,learning_starts=8,train_freq=1,gradient_steps=1)
         else:
             values.update(n_steps=8,n_epochs=1)
         return values
@@ -206,7 +207,7 @@ def test_unlimited_evaluation_continues_and_preserves_partial_results_on_interru
             self.calls+=1
             if self.calls>1050:
                 raise KeyboardInterrupt
-            return np.zeros(2),None
+            return np.array([1.,0.]),None
     model=InterruptedPolicy()
     states=([[0,1.4,np.pi/2,0,0]] if complete_first else [])+[[0,8,np.pi/2,0,0]]
     output=tmp_path/'evaluation'
@@ -353,7 +354,7 @@ def test_fixed_evaluation_initial_states_cover_the_merged_domain():
     assert np.min(first[:,0])<=-4.2 and np.max(first[:,0])>=4.2
 
 
-@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2'])
+@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2','vertical-fixedstep-v3'])
 def test_legacy_task_checkpoint_is_rejected_before_creating_output(tmp_path,old_task_id):
     source=tmp_path/'source'
     train_run('ppo',source,steps=8)

@@ -20,6 +20,11 @@ def integrate(state, control, dt, wheelbase):
 
 
 def physical_action(state, action, config):
+    """Map q linearly onto this state's feasible acceleration/steering-rate interval.
+
+    Zero q selects the interval midpoint, which need not be zero physical input
+    near a speed or steering limit. This avoids large clipped-action plateaus.
+    """
     q = np.asarray(action, dtype=np.float64)
     if q.shape != (2,) or not np.all(np.isfinite(q)):
         raise ValueError('Action must contain two finite numbers')
@@ -32,5 +37,4 @@ def physical_action(state, action, config):
                      min(config.omega_max,(config.steering_max-steering)/dt)])
     if np.any(low > high + 1e-9):
         raise ValueError('State already violates actuator bounds')
-    nominal = q * [config.acceleration_max, config.omega_max]
-    return np.clip(nominal, low, high)
+    return low + (q + 1.) * .5 * (high - low)

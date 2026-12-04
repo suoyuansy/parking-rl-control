@@ -57,7 +57,7 @@ def test_seed_and_mixed_observation_are_reproducible():
 def test_control_step_advances_clock_without_wall_clock_wait():
     env = ParkingEnv()
     env.reset(options={'state':[0,8,math.pi/2,0,0]})
-    _, _, done, truncated, info = env.step(np.zeros(2))
+    _, _, done, truncated, info = env.step([1,0])
     np.testing.assert_allclose(info['vehicle_state'], [0,8,math.pi/2,0,0])
     assert info['sim_time'] == pytest.approx(.1)
     assert not done and not truncated
@@ -89,7 +89,7 @@ def test_success_requires_five_consecutive_stopped_steps():
     env = ParkingEnv()
     env.reset(options={'state':[0,1.4,math.pi/2,0,0]})
     for i in range(5):
-        obs, reward, done, _, info = env.step(np.zeros(2))
+        obs, reward, done, _, info = env.step([1,0])
         assert done is (i == 4)
         assert obs['state'][-1] == pytest.approx((i+1)/5)
     assert reward > 90 and info['is_success']
@@ -100,7 +100,7 @@ def test_episode_continues_past_thirty_seconds_without_termination_or_truncation
     env = ParkingEnv()
     env.reset(options={'state':[0,8,math.pi/2,0,0]})
     for _ in range(350):
-        obs, _, done, truncated, info = env.step(np.zeros(2))
+        obs, _, done, truncated, info = env.step([1,0])
         assert not done and not truncated
         assert info['termination_reason'] is None
     assert info['sim_time'] == pytest.approx(35.)
@@ -215,5 +215,5 @@ def test_still_off_goal_cannot_get_success_from_rear_axle_only():
     env = ParkingEnv()
     env.reset(options={'state':[0,1.4,math.pi/2+.2,0,0]})
     for _ in range(5):
-        _, _, done, _, info = env.step([0,0])
+        _, _, done, _, info = env.step([1,0])
         assert not done and not info['is_success']

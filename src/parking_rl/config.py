@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-TASK_ID = 'vertical-fixedstep-v3'
+TASK_ID = 'vertical-feasible-v4'
 
 
 @dataclass(frozen=True)

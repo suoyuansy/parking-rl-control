@@ -21,11 +21,47 @@ def test_reverse_positive_steering_reduces_heading():
     assert z[2] == pytest.approx(-.1 * math.tan(.3) / 2.6)
 
 
-def test_projected_action_cannot_accelerate_forward_or_oversteer():
+def test_feasible_action_endpoints_cannot_accelerate_forward_or_oversteer():
     cfg = EnvConfig()
     u = physical_action(np.array([0., 8., 0., -.01, .59]), np.ones(2), cfg)
     np.testing.assert_allclose(u, [.1, .1], atol=1e-12)
-    np.testing.assert_allclose(physical_action(np.array([0.,8.,0.,0.,0.]), np.zeros(2), cfg), [0.,0.])
+    np.testing.assert_allclose(physical_action(np.array([0.,8.,0.,0.,0.]), np.zeros(2), cfg), [-.5,0.])
+
+
+def test_feasible_mapping_makes_the_old_stalled_action_reverse_and_recenter():
+    cfg=EnvConfig()
+    state=np.array([.4237489877,2.9388405021,1.9588083904,0.,-.6])
+    control=physical_action(state,[.5,-.5],cfg)
+    np.testing.assert_allclose(control,[-.25,.125],atol=1e-12)
+    updated=integrate(state,control,cfg.control_dt,cfg.wheelbase)
+    assert updated[3]==pytest.approx(-.025)
+    assert updated[4]==pytest.approx(-.5875)
+    assert np.linalg.norm(updated[:2]-state[:2])>0.001
+
+
+@pytest.mark.parametrize('speed,steering,expected_low,expected_high',[
+    (0.,-.6,[-1.,0.],[0.,.5]),
+    (-1.2,.6,[0.,-.5],[1.,0.]),
+    (-.6,0.,[-1.,-.5],[1.,.5]),
+    (-.01,.59,[-1.,-.5],[.1,.1]),
+])
+def test_feasible_mapping_covers_the_interval_without_a_clipped_plateau(speed,steering,expected_low,expected_high):
+    cfg=EnvConfig()
+    state=np.array([0.,8.,0.,speed,steering])
+    controls=np.array([physical_action(state,[q,q],cfg) for q in [-1.,-.5,0.,.5,1.]])
+    np.testing.assert_allclose(controls[0],expected_low,atol=1e-12)
+    np.testing.assert_allclose(controls[-1],expected_high,atol=1e-12)
+    assert np.all(np.diff(controls,axis=0)>0)
+    np.testing.assert_allclose(controls[2],(np.array(expected_low)+expected_high)/2,atol=1e-12)
+    for control in controls:
+        updated=integrate(state,control,cfg.control_dt,cfg.wheelbase)
+        assert cfg.v_min-1e-12<=updated[3]<=cfg.v_max+1e-12
+        assert abs(updated[4])<=cfg.steering_max+1e-12
+
+
+def test_feasible_mapping_clips_only_the_normalized_action_domain():
+    state=np.array([0.,8.,0.,0.,-.6])
+    np.testing.assert_allclose(physical_action(state,[2.,-3.],EnvConfig()),[0.,0.])
 
 
 def test_car_reference_is_rear_axle():

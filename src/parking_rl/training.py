@@ -22,7 +22,7 @@ def _settings(algorithm,config):
         'net_arch':[128,128]}}
     if algorithm=='sac':
         return {**common,'batch_size':128,'buffer_size':50000,
-                'learning_starts':5000,'train_freq':1,'gradient_steps':1,'ent_coef':'auto'}
+                'learning_starts':5000,'train_freq':32,'gradient_steps':8,'ent_coef':'auto'}
     if algorithm=='ppo':
         return {**common,'n_steps':1024,'batch_size':128,
                 'n_epochs':10,'gae_lambda':.95,'clip_range':.2,'ent_coef':.01}
