@@ -42,7 +42,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 20000 -
 | 字段 | 默认值 | 单位 | 作用与调整影响 |
 |---|---|---|---|
 | `control_dt` | 0.1 | s | 唯一时间步长，策略动作、RK4状态更新、步末几何检查与观测生成使用同一周期 |
-| `max_episode_steps` | 1000 | 控制步 | 单回合最大交互次数，必须为正整数；达到上限且无成功/碰撞/越界时截断，默认对应100仿真秒 |
+| `max_episode_steps` | 10000 | 控制步 | 单回合最大交互次数，必须为正整数；达到上限且无成功/碰撞/越界时截断，默认对应1000仿真秒 |
 | `time_observation_scale` | 30.0 | s | 已用时间的归一化尺度：t/(t+scale)，不是回合期限；初值为0 |
 | `time_penalty_initial` | 0.1 | reward/s | 回合开始时的时间代价强度，必须有限且非负 |
 | `time_penalty_growth` | 0.01 | reward/s² | 每经过一仿真秒，代价强度增加多少；0表示恒定强度 |
@@ -50,7 +50,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 20000 -
 
 每次reset将control_steps清零。每次动作只调用一次RK4，计数加1，仿真时间取control_steps×control_dt；默认从0到0.1、0.2、0.3秒。没有内部小步循环，不依赖现实计时或sleep。
 
-步长和时间尺度必须为有限正数。碰撞、越界在每次完整更新的步末判定，失败时保留步末状态，不将位置裁回道路；时间奖励按完整更新区间计算。训练与独立评估均受max_episode_steps限制，默认1000步；成功或真实失败优先，否则以step_limit截断。旧integration_dt、max_time配置不再接受，调整回合长度请使用max_episode_steps。
+步长和时间尺度必须为有限正数。碰撞、越界在每次完整更新的步末判定，失败时保留步末状态，不将位置裁回道路；时间奖励按完整更新区间计算。训练与独立评估均受max_episode_steps限制，默认10000步；成功或真实失败优先，否则以step_limit截断。旧integration_dt、max_time配置不再接受，调整回合长度请使用max_episode_steps。
 
 代价强度c(t)=min(max,initial+growth×t)，本次时间奖励为 -∫c(t)dt，在实际积分区间上精确计算，包括跨越强度上限的情况。默认0、30、60、90秒时的每秒强度分别为0.1、0.4、0.7、1.0；90秒后强度保持1.0，累计代价继续增长。默认第一个0.1秒的时间奖励为-0.01005。
 
@@ -259,7 +259,7 @@ PPO按完整rollout采样，请求20000步时通常实际运行20480步；以man
 | 窗口刷新间隔 | 至少0.1 s现实时间 | `env.render()`，最高约10 fps，仿真无需现实同步 |
 | 人眼画面 | 场景960×640，画布960×752 px | `display_frame()`，与策略灰度图分开 |
 
-训练与独立评估默认每回合最多1000步，达到上限以step_limit截断。训练不调用评估，也不在结束后自动评估；需要时手动运行evaluate。独立评估在成功、失败或达到步数上限后进入下一例，不影响已完成的训练。Ctrl+C保留已完成回合和活动回合元数据，不为中断生成最终成功率。
+训练与独立评估默认每回合最多10000步，达到上限以step_limit截断。训练不调用评估，也不在结束后自动评估；需要时手动运行evaluate。独立评估在成功、失败或达到步数上限后进入下一例，不影响已完成的训练。Ctrl+C保留已完成回合和活动回合元数据，不为中断生成最终成功率。
 
 训练全局预算结束时保存unfinished_episode，不将该回合计作碰撞或失败；恢复不接续旧环境时钟。检查点state保存所选时刻的任务、配置、步数和文件/权重哈希，新训练不再生成验证分数或best模型。现有vertical-stepcap-v5模型可续训；旧vertical-feasible-v4因无单回合截断、旧vertical-fixedstep-v3因动作映射不同、以及更早任务因仿真定义不同不能直接恢复或评估，文件保留。
 

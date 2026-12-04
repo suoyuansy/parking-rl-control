@@ -12,17 +12,17 @@ from parking_rl.evaluation import evaluate_model
 from parking_rl.training import build_model, train_run
 
 
-def test_default_episode_truncates_exactly_on_step_1000_and_requires_reset():
+def test_default_episode_truncates_exactly_on_step_10000_and_requires_reset():
     env=ParkingEnv()
     try:
         env.reset(options={'state':[0,8,math.pi/2,0,0]})
-        for _ in range(999):
+        for _ in range(9999):
             _,_,terminated,truncated,_=env.step([1,0])
             assert not terminated and not truncated
         obs,_,terminated,truncated,info=env.step([1,0])
         assert not terminated and truncated
         assert info['termination_reason']=='step_limit' and not info['is_success']
-        assert info['control_steps']==1000 and info['sim_time']==100.
+        assert info['control_steps']==10000 and info['sim_time']==1000.
         assert env.observation_space.contains(obs)
         assert info['reward_terms']['terminal']==0.
         assert info['reward_terms']['shaping']==pytest.approx(.033)
@@ -40,7 +40,7 @@ def test_real_terminal_outcomes_take_priority_on_the_last_allowed_step(kind):
     states={'success':[0,1.4,math.pi/2,0,0],
             'collision':[2.8,5.82,math.pi/2,-1,0],
             'scene_out_of_bounds':[-8.195,8,0,-1,0]}
-    env=ParkingEnv()
+    env=ParkingEnv(replace(EnvConfig(),max_episode_steps=1000))
     try:
         env.reset(options={'state':states[kind]})
         env.control_steps=999
@@ -61,7 +61,7 @@ def test_episode_step_limit_rejects_non_positive_or_non_integer_values(limit):
 
 
 def test_sac_replay_preserves_the_timeout_and_bootstraps_from_the_real_final_observation(monkeypatch):
-    env=ParkingEnv(replace(EnvConfig(),image_width=36,image_height=36))
+    env=ParkingEnv(replace(EnvConfig(),max_episode_steps=1000,image_width=36,image_height=36))
     try:
         model=build_model('sac',env,seed=0,device='cpu')
         # Keep the real collection/replay path; control only random warm-up actions.
@@ -87,7 +87,7 @@ def test_stationary_evaluation_finishes_with_step_limit_results(tmp_path):
             return np.array([1.,0.]),None
     model=StationaryPolicy()
     output=tmp_path/'evaluation'
-    summary=evaluate_model(model,EnvConfig(),output,initial_states=[[0,8,math.pi/2,0,0]]*2)
+    summary=evaluate_model(model,replace(EnvConfig(),max_episode_steps=1000),output,initial_states=[[0,8,math.pi/2,0,0]]*2)
     assert summary['termination_counts']=={'step_limit':2} and summary['success_rate']==0.
     assert model.calls==2000
     manifest=json.loads((output/'manifest.json').read_text())

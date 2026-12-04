@@ -14,7 +14,7 @@ class EnvConfig:
     rear: float = .8
     width: float = 1.8
     control_dt: float = .1
-    max_episode_steps: int = 1000
+    max_episode_steps: int = 10000
     time_observation_scale: float = 30.
     time_penalty_initial: float = .1
     time_penalty_growth: float = .01
