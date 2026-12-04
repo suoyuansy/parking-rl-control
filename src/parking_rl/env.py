@@ -69,6 +69,7 @@ class ParkingEnv(gym.Env):
         self.vehicle_state = z.copy()
         self.episode_id += 1
         self.sim_time = 0.
+        self.integration_steps = 0
         self.control_steps = 0
         self.hold_count = 0
         self.previous_control = np.zeros(2)
@@ -95,13 +96,25 @@ class ParkingEnv(gym.Env):
         c = self.config
         scalars = np.array([self.vehicle_state[3]/abs(c.v_min),self.vehicle_state[4]/c.steering_max,
                            self.previous_control[0]/c.acceleration_max,self.previous_control[1]/c.omega_max,
-                           max(0.,1-self.sim_time/c.max_time),self.hold_count/c.hold_steps],dtype=np.float32)
+                           self.sim_time/(self.sim_time+c.time_observation_scale),
+                           self.hold_count/c.hold_steps],dtype=np.float32)
         return {'image':gray_image(self.vehicle_state,self.scene,c)[None], 'state':scalars}
+
+    def _time_penalty(self,start,end):
+        """Integrate a linearly growing cost rate, capped in strength, not duration."""
+        c = self.config
+        if c.time_penalty_growth==0:
+            return -c.time_penalty_initial*(end-start)
+        cap_time = (c.time_penalty_max-c.time_penalty_initial)/c.time_penalty_growth
+        ramp_end = min(end,max(start,cap_time))
+        ramp_cost = (c.time_penalty_initial+c.time_penalty_growth*(start+ramp_end)/2)*(ramp_end-start)
+        return -(ramp_cost+c.time_penalty_max*(end-ramp_end))
 
     def _info(self,reason,geometry,control,terms,reward):
         distance,angle = self._errors()
         return {**geometry,'is_success':reason=='success','termination_reason':reason,
                 'vehicle_state':self.vehicle_state.copy(),'sim_time':self.sim_time,
+                'integration_steps':self.integration_steps,
                 'position_error_m':distance,'heading_error_rad':abs(angle),
                 'physical_action':control.copy(),'reward_terms':terms,'reward':float(reward),
                 'episode_return':self.episode_return,
@@ -116,11 +129,14 @@ class ParkingEnv(gym.Env):
         c = self.config
         control = physical_action(self.vehicle_state,action,c)
         before = self._potential()
-        elapsed = 0.
+        start_time = self.sim_time
+        executed_substeps = 0
         reason = None
         for _ in range(round(c.control_dt/c.integration_dt)):
             self.vehicle_state = integrate(self.vehicle_state,control,c.integration_dt,c.wheelbase)
-            elapsed += c.integration_dt
+            executed_substeps += 1
+            self.integration_steps += 1
+            self.sim_time = self.integration_steps*c.integration_dt
             reason,geometry = assess_state(self.vehicle_state,self.scene,c)
             self.min_clearance = min(self.min_clearance,geometry['obstacle_clearance_m'])
             v,delta = self.vehicle_state[3:]
@@ -130,9 +146,7 @@ class ParkingEnv(gym.Env):
             self.max_steering_violation=max(self.max_steering_violation,float(max(abs(delta)-c.steering_max,0.)))
             if reason:
                 break
-        self.sim_time = min(c.max_time,self.sim_time+elapsed)
-        if math.isclose(self.sim_time,c.max_time,rel_tol=0.,abs_tol=1e-12):
-            self.sim_time = c.max_time
+        elapsed = executed_substeps*c.integration_dt
         self.control_steps += 1
         distance,angle = self._errors()
         within_goal = (reason is None and self.scene.target.covers(footprint(self.vehicle_state,c))
@@ -142,14 +156,13 @@ class ParkingEnv(gym.Env):
         self.hold_count = self.hold_count+1 if within_goal else 0
         if reason is None and self.hold_count>=c.hold_steps:
             reason = 'success'
-        if reason is None and self.control_steps>=round(c.max_time/c.control_dt):
-            reason = 'timeout'
         self._done = reason is not None
         scale = np.array([c.acceleration_max,c.omega_max])
         terms = {'shaping':10*(c.gamma*(0. if self._done else self._potential())-before),
-                 'time':-.1*elapsed,'effort':-.02*float(np.sum((control/scale)**2))*elapsed,
+                 'time':self._time_penalty(start_time,self.sim_time),
+                 'effort':-.02*float(np.sum((control/scale)**2))*elapsed,
                  'smoothness':-.02*float(np.sum(((control-self.previous_control)/scale)**2)),
-                 'terminal':100. if reason=='success' else (-20. if reason=='timeout' else (-100. if reason else 0.))}
+                 'terminal':100. if reason=='success' else (-100. if reason else 0.)}
         reward = float(sum(terms.values()))
         self.previous_control = control
         self.episode_return += reward

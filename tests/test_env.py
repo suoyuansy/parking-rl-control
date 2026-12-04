@@ -2,7 +2,7 @@ import math
 from dataclasses import replace
 import numpy as np
 import pytest
-from parking_rl.config import EnvConfig
+from parking_rl.config import EnvConfig, load_config
 from parking_rl.env import ParkingEnv
 
 
@@ -95,14 +95,77 @@ def test_success_requires_five_consecutive_stopped_steps():
     assert info['termination_reason'] == 'success'
 
 
-def test_actual_deadline_is_terminal_not_sampling_truncation():
-    env = ParkingEnv(replace(EnvConfig(), max_time=.2))
+def test_episode_continues_past_thirty_seconds_without_termination_or_truncation():
+    env = ParkingEnv()
     env.reset(options={'state':[0,8,math.pi/2,0,0]})
-    env.step(np.zeros(2))
-    obs, _, done, truncated, info = env.step(np.zeros(2))
-    assert done and not truncated
-    assert info['termination_reason'] == 'timeout'
+    for _ in range(350):
+        obs, _, done, truncated, info = env.step(np.zeros(2))
+        assert not done and not truncated
+        assert info['termination_reason'] is None
+    assert info['sim_time'] == pytest.approx(35.)
+    assert env.observation_space.contains(obs)
+
+
+def test_clock_is_derived_from_executed_integration_ticks():
+    env = ParkingEnv()
+    env.reset(options={'state':[0,8,math.pi/2,0,0]})
+    for _ in range(3):
+        env.step([0,0])
+    assert env.integration_steps == 30
+    assert env.sim_time == env.integration_steps*env.config.integration_dt
+    env.reset(options={'state':[-8.195,8,0,-1,0]})
+    _, _, done, _, info = env.step([0,0])
+    assert done and env.integration_steps == 1
+    assert info['sim_time'] == .01
+
+
+def test_elapsed_time_observation_starts_at_zero_and_increases():
+    env = ParkingEnv()
+    obs, _ = env.reset(options={'state':[0,8,math.pi/2,0,0]})
     assert obs['state'][-2] == 0
+    obs, _, _, _, _ = env.step([0,0])
+    assert obs['state'][-2] == pytest.approx(.1/(30+.1))
+
+
+def test_time_penalty_grows_as_the_episode_continues():
+    env = ParkingEnv()
+    env.reset(options={'state':[0,8,math.pi/2,0,0]})
+    _, _, _, _, first = env.step([0,0])
+    _, _, _, _, second = env.step([0,0])
+    assert first['reward_terms']['time'] == pytest.approx(-.01005)
+    assert second['reward_terms']['time'] == pytest.approx(-.01015)
+
+
+@pytest.mark.parametrize('growth,expected_cost',[(0.,.02),(2.,.044375)])
+def test_integrated_time_penalty_handles_rate_cap_and_control_step_partition(growth,expected_cost):
+    config = replace(EnvConfig(),time_penalty_initial=.1,time_penalty_growth=growth,time_penalty_max=.25)
+    costs=[]
+    for dt in (.1,.2):
+        env=ParkingEnv(replace(config,control_dt=dt))
+        env.reset(options={'state':[0,8,math.pi/2,0,0]})
+        cost=0.
+        for _ in range(round(.2/dt)):
+            _, _, _, _, info=env.step([0,0])
+            cost-=info['reward_terms']['time']
+        costs.append(cost)
+    np.testing.assert_allclose(costs,[expected_cost,expected_cost],atol=1e-12)
+
+
+@pytest.mark.parametrize('changes',[
+    {'time_observation_scale':0.}, {'time_penalty_initial':-.1},
+    {'time_penalty_growth':-.01}, {'time_penalty_max':.05},
+    {'time_penalty_growth':float('nan')},
+])
+def test_time_parameters_reject_invalid_values(changes):
+    with pytest.raises(ValueError):
+        replace(EnvConfig(),**changes)
+
+
+def test_old_deadline_configuration_is_rejected_explicitly(tmp_path):
+    path=tmp_path/'old.json'
+    path.write_text('{"max_time":30}',encoding='utf-8')
+    with pytest.raises(ValueError,match='max_time'):
+        load_config(path)
 
 
 @pytest.mark.parametrize('state', [[0,8,0,1,0], [2.8,1.4,math.pi/2,0,0], [0,8,0,0,float('nan')]])

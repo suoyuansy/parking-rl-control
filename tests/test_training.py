@@ -138,13 +138,14 @@ def test_progress_reports_training_statistics_at_1000_steps_not_each_episode(tmp
         assert capsys.readouterr().out==''
 
         model.num_timesteps=1000
-        callback.locals['infos']=[_completed_episode('timeout',-20.,.5)]
+        callback.locals['infos']=[_completed_episode('collision',-100.,.5)]
         callback.on_step()
         output=capsys.readouterr().out
         assert '97.7%' in output and 'steps=1000/1024' in output
         assert 'episodes=2' in output and 'recent_episodes=2' in output
-        assert 'return_mean=40.000' in output
-        assert 'success=50.0%' in output and 'timeout=50.0%' in output
+        assert 'return_mean=0.000' in output
+        assert 'success=50.0%' in output and 'collision=50.0%' in output
+        assert 'timeout=' not in output
         assert 'position_error_mean=0.300m' in output
     finally:
         env.close()
@@ -161,31 +162,66 @@ def test_progress_uses_last_100_completed_episodes_and_preserves_partial_progres
         for step in range(1,102):
             model.num_timesteps=step
             callback.locals['infos']=[_completed_episode('success',100.,.1) if step==1
-                                     else _completed_episode('timeout',-20.,.5)]
+                                     else _completed_episode('collision',-100.,.5)]
             callback.on_step()
         callback.report_progress('interrupted')
         output=capsys.readouterr().out
         assert 'TRAIN INTERRUPTED' in output
         assert '50.5%' in output and 'steps=101/200' in output
         assert 'episodes=101' in output and 'recent_episodes=100' in output
-        assert 'return_mean=-20.000' in output
-        assert 'success=0.0%' in output and 'timeout=100.0%' in output
+        assert 'return_mean=-100.000' in output
+        assert 'success=0.0%' in output and 'collision=100.0%' in output
     finally:
         env.close()
 
 
 @pytest.mark.parametrize('algorithm,requested_steps',[('sac',16),('ppo',9)])
-def test_short_training_reports_start_final_progress_and_completed_episode_statistics(tmp_path,capsys,algorithm,requested_steps):
+def test_global_training_budget_preserves_an_unfinished_episode(tmp_path,capsys,monkeypatch,algorithm,requested_steps):
+    original_reset=ParkingEnv.reset
+    def reset_at_safe_start(self,*,seed=None,options=None):
+        return original_reset(self,seed=seed,options={'state':[0,8,np.pi/2,0,0]})
+    monkeypatch.setattr(ParkingEnv,'reset',reset_at_safe_start)
     result=train_run(algorithm,tmp_path/'run',steps=requested_steps,
-                     config=replace(EnvConfig(),max_time=.2),device='cpu')
+                     device='cpu')
     output=capsys.readouterr().out
     assert f'algorithm={algorithm.upper()}' in output
     assert 'TRAIN START' in output and 'TRAIN FINISHED' in output
     assert f'steps=0/{requested_steps}' in output and f'steps=16/{requested_steps}' in output
     assert result['actual_environment_steps']==16
     assert '100.0%' in output and '177.8%' not in output
-    assert 'episodes=8' in output and 'recent_episodes=8' in output
-    assert 'timeout=100.0%' in output
+    assert 'episodes=0' in output and 'recent_episodes=0' in output
+    assert 'return_mean=n/a' in output and 'TRAIN STATE' in output
+    assert 'timeout=' not in output
+    assert result['unfinished_episode']['sim_time']==pytest.approx(1.6)
+    assert len(result['unfinished_episode']['vehicle_state'])==5
+
+
+@pytest.mark.parametrize('complete_first',[False,True])
+def test_unlimited_evaluation_continues_and_preserves_partial_results_on_interrupt(tmp_path,capsys,complete_first):
+    class InterruptedPolicy:
+        num_timesteps=0
+        policy=torch.nn.Linear(1,1)
+        calls=0
+        def predict(self,obs,deterministic=True):
+            self.calls+=1
+            if self.calls>1050:
+                raise KeyboardInterrupt
+            return np.zeros(2),None
+    model=InterruptedPolicy()
+    states=([[0,1.4,np.pi/2,0,0]] if complete_first else [])+[[0,8,np.pi/2,0,0]]
+    output=tmp_path/'evaluation'
+    with pytest.raises(KeyboardInterrupt):
+        evaluate_model(model,EnvConfig(),output,initial_states=states)
+    assert model.calls==1051
+    manifest=json.loads((output/'manifest.json').read_text())
+    assert manifest['status']=='interrupted'
+    assert manifest['episode_time_limit'] is None
+    assert manifest['completed_episodes']==int(complete_first)
+    assert manifest['unfinished_episode']['sim_time']>100
+    assert manifest['unfinished_episode']['episode']==int(complete_first)
+    assert len(json.loads((output/'episodes.json').read_text()))==int(complete_first)
+    assert not (output/'summary.json').exists()
+    assert 'EVAL PROGRESS' in capsys.readouterr().out
 
 
 def test_evaluation_does_not_overwrite_partial_results(tmp_path):

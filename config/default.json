@@ -5,7 +5,6 @@
   "width": 1.8,
   "control_dt": 0.1,
   "integration_dt": 0.01,
-  "max_time": 30.0,
   "v_min": -1.2,
   "v_max": 0.0,
   "steering_max": 0.6,
@@ -21,5 +20,9 @@
   "hold_steps": 5,
   "image_width": 144,
   "image_height": 96,
-  "gamma": 0.995
+  "gamma": 0.995,
+  "time_observation_scale": 30.0,
+  "time_penalty_initial": 0.1,
+  "time_penalty_growth": 0.01,
+  "time_penalty_max": 1.0
 }

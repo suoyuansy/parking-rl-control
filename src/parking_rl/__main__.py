@@ -43,7 +43,7 @@ def main():
         manifest_path=args.model.parent/'manifest.json'
         source=json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.is_file() else {}
         if source.get('task_id')!=TASK_ID:
-            parser.error('Checkpoint task definition differs from the merged task; use a newly trained model')
+            parser.error('Checkpoint task definition differs from the current task; use a newly trained model')
         saved=args.model.parent/'config.json'
         expected_config=load_config(saved) if saved.is_file() else None
         if args.config is None:
@@ -60,7 +60,11 @@ def main():
                    'configuration_changed':altered,
                    'checkpoint_config':None if expected_config is None else expected_config.to_dict()}
         model={'sac':SAC,'ppo':PPO}[args.algorithm].load(args.model,device='auto')
-        print(json.dumps(evaluate_model(model,config,args.output,episodes=args.episodes,model_reference=reference),indent=2))
+        try:
+            print(json.dumps(evaluate_model(model,config,args.output,episodes=args.episodes,model_reference=reference),indent=2))
+        except KeyboardInterrupt:
+            print('EVALUATION INTERRUPTED | partial results saved; unfinished episode is not a task failure',flush=True)
+            raise SystemExit(130)
 
 
 if __name__=='__main__':

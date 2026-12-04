@@ -32,11 +32,13 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     provenance={'task_id':TASK_ID,'kind':'deterministic_evaluation','created_utc':datetime.now(timezone.utc).isoformat(),
                 'algorithm_class':type(model).__name__,'policy_sha256':policy_sha256(model),
                 'model_environment_steps':model.num_timesteps,'effective_config':config.to_dict(),
-                'model_reference':model_reference or {'kind':'in_memory_model'}}
+                'model_reference':model_reference or {'kind':'in_memory_model'},
+                'status':'running','episode_time_limit':None,'requested_episodes':len(states)}
     (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     env = ParkingEnv(config,render_mode='rgb_array')
     env.mode_label = 'eval'
     results=[]
+    active_episode=None
     prediction_seconds=0.
     predictions=0
     flags=['collision','scene_out_of_bounds','road_out_of_bounds']
@@ -44,9 +46,11 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     fields=['step','time','x','y','theta','v','delta','q_a','q_omega','a','omega','reward','reason',
             'world_violation_m','speed_violation_mps','steering_violation_rad',*flags,
             *['reward_'+key for key in reward_fields]]
+    print(f'EVAL START | episodes={len(states)} | episode_time_limit=none | Ctrl+C interrupts evaluation',flush=True)
     try:
         for i,state in enumerate(states):
             obs,info=env.reset(options={'state':state})
+            active_episode=i
             if i==0:
                 Image.fromarray(env.render()).save(output/'first_initial.png')
             total_variation=0.
@@ -71,6 +75,11 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                     writer.writerow([step,info['sim_time'],*info['vehicle_state'],*action,*control,reward,info['termination_reason'] or '',
                                      info['world_violation_m'],info['max_speed_violation_mps'],info['max_steering_violation_rad'],
                                      *[info[key] for key in flags],*[info['reward_terms'][key] for key in reward_fields]])
+                    if step%1000==0:
+                        handle.flush()
+                        print(f'EVAL PROGRESS | episode={i+1}/{len(states)} | steps={step}'
+                              f' | sim_time={info["sim_time"]:.2f}s | v={info["vehicle_state"][3]:.3f}m/s'
+                              f' | position_error={info["position_error_m"]:.3f}m',flush=True)
             results.append({'episode':i,'initial_state':list(state),'is_success':info['is_success'],
                             'reason':info['termination_reason'],'sim_time':info['sim_time'],
                             'return':info['episode_return'],'position_error_m':info['position_error_m'],
@@ -82,6 +91,9 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                             'max_steering_violation_rad':info['max_steering_violation_rad'],
                             **{key:info[key] for key in flags},
                             'control_total_variation':total_variation})
+            active_episode=None
+            print(f'EVAL EPISODE | episode={i+1}/{len(states)} | reason={info["termination_reason"]}'
+                  f' | sim_time={info["sim_time"]:.2f}s',flush=True)
             if i==0:
                 Image.fromarray(env.render()).save(output/'first_final.png')
         counts=dict(Counter(r['reason'] for r in results))
@@ -92,8 +104,23 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                  'max_speed_violation_mps':max(r['max_speed_violation_mps'] for r in results),
                  'max_steering_violation_rad':max(r['max_steering_violation_rad'] for r in results),
                  'mean_prediction_ms':1000*prediction_seconds/max(predictions,1)}
-        (output/'episodes.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
         (output/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
+        provenance['status']='finished'
         return summary
+    except KeyboardInterrupt:
+        provenance['status']='interrupted'
+        print(f'EVAL INTERRUPTED | completed_episodes={len(results)}/{len(states)} | partial results saved',flush=True)
+        raise
+    except Exception as error:
+        provenance['status']='failed'
+        provenance['error']=str(error)
+        raise
     finally:
+        provenance['completed_episodes']=len(results)
+        if active_episode is not None:
+            provenance['unfinished_episode']={'episode':active_episode,'sim_time':env.sim_time,
+                'integration_steps':env.integration_steps,'vehicle_state':env.vehicle_state.tolist(),
+                'episode_return':env.episode_return}
+        (output/'episodes.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+        (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
         env.close()

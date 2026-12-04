@@ -7,20 +7,20 @@
 | 设置来源 | 可调整内容 | 生效方式 |
 |---|---|---|
 | 命令行 | 算法、步数、种子、设备、展示、模型和输出路径 | 本次运行传入对应选项，见第3节 |
-| JSON → `EnvConfig` | 车辆、积分、任务、图像与折扣率，共23个字段 | 用 `--config 文件路径` 指定，见第2节 |
+| JSON → `EnvConfig` | 车辆、积分、任务、图像与折扣率，共26个字段 | 用 `--config 文件路径` 指定，见第2节 |
 | 源码中的设置 | 奖励、算法超参数、固定场景、混合初值范围与验证频率 | 在下文指出的函数内修改，使用新运行目录并记录改动 |
 
-普通新运行未传 `--config` 时，使用 [config.py](../src/parking_rl/config.py) 的 `EnvConfig()`，不会自动读取 [config/default.json](../config/default.json)。该 JSON 目前与内置默认值一致，适合作为实验配置模板。JSON 可以只写要覆盖的字段，其余字段沿用内置默认值；未知字段会被拒绝。算法超参数和奖励系数目前没有对应 JSON 字段。
+普通新运行未传 `--config` 时，使用 [config.py](../src/parking_rl/config.py) 的 `EnvConfig()`，不会自动读取 [config/default.json](../config/default.json)。该 JSON 目前与内置默认值一致，适合作为实验配置模板。JSON 可以只写要覆盖的字段，其余字段沿用内置默认值；未知字段会被拒绝。算法超参数与大部分奖励系数尚无JSON字段；递增时间代价的三个系数已开放。
 
 建议复制完整模板后在 VS Code 中编辑，并显式加载：
 
 ```powershell
 Copy-Item -LiteralPath config/default.json -Destination config/experiment.json
 parking-rl check-env --config config/experiment.json
-parking-rl train --algorithm sac --config config/experiment.json --steps 20000 --render --output output/runs/sac-merged-experiment-001
+parking-rl train --algorithm sac --config config/experiment.json --steps 20000 --render --output output/runs/sac-unlimited-experiment-001
 ```
 
-恢复训练未指定配置时，读取所选模型旁的 `config.json`。独立评估未指定配置时也读取模型旁的配置；物理任务配置不一致的显式评估默认被拒绝，需要 `--allow-config-change` 标明变更。恢复会拒绝任何环境配置变化，并核对任务标识 `vertical-merged-v1`。旧版配置的 `stage` 字段已移除，加载时明确报错；旧任务模型需保留作历史记录并重新训练当前任务。
+恢复训练未指定配置时，读取所选模型旁的 `config.json`。独立评估未指定配置时也读取模型旁的配置；物理任务配置不一致的显式评估默认被拒绝，需要 `--allow-config-change` 标明变更。恢复会拒绝任何环境配置变化，并核对任务标识 `vertical-unlimited-v2`。旧版配置的 `stage`、`max_time` 字段已移除，加载时明确报错；旧任务模型需保留作历史记录并重新训练当前任务。
 
 ## 2. JSON 环境参数完整表
 
@@ -37,15 +37,24 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 20000 -
 
 当前固定邻车也使用同一组车身尺寸。修改这些值会同时改变自车和邻车轮廓，应重新核对车位与初值；修改 `wheelbase` 不会自动同步修改 `front`。
 
-### 2.2 时间与积分
+### 2.2 时间、积分与递增时间代价
 
 | 字段 | 默认值 | 单位 | 作用与调整影响 |
 |---|---|---|---|
-| `control_dt` | 0.1 | s | 策略每隔多久输出一次动作；默认10次决策/仿真秒。改变后会影响控制精细度、每回合步数和折扣的实际时间尺度 |
-| `integration_dt` | 0.01 | s | RK4单个积分小步；默认每次动作执行10个小步并逐步检查碰撞与越界。减小会增加计算量，可用于复核数值精度 |
-| `max_time` | 30.0 | s | 单回合仿真期限；默认最多300次决策。增大可提供更多入库时间，也增加超时回合的采样成本 |
+| `control_dt` | 0.1 | s | 策略输出动作的控制周期，默认每动作执行10个积分小步 |
+| `integration_dt` | 0.01 | s | RK4积分步长，减小会增加计算与几何检查次数 |
+| `time_observation_scale` | 30.0 | s | 已用时间的归一化尺度：t/(t+scale)，不是回合期限；初值为0 |
+| `time_penalty_initial` | 0.1 | reward/s | 回合开始时的时间代价强度，必须有限且非负 |
+| `time_penalty_growth` | 0.01 | reward/s² | 每经过一仿真秒，代价强度增加多少；0表示恒定强度 |
+| `time_penalty_max` | 1.0 | reward/s | 每秒代价强度上限，必须为有限正数且不小于initial；不是累计代价上限 |
 
-`control_dt/integration_dt`、`max_time/control_dt` 必须接近整数，代码使用 `math.isclose` 并设置 `abs_tol=1e-8`。这些时间参数必须为有限正数。若某个积分小步已发生碰撞或越界，本回合立即停止，不继续执行完剩余小步。仿真时间由程序步进，与现实等待时间分开。
+每次reset将积分计数N清零。每执行一个RK4小步，N增加1，仿真时间取N×integration_dt；因此从0.01变成0.02是完成下一小步后由N=2算出。它不依赖现实计时或sleep。
+
+`control_dt/integration_dt` 必须接近整数，时间尺度与步长为有限正数。若某个小步碰撞或越界，当步立即停止，时间与奖励仅按实际执行的区间计算。训练与评估均没有回合时间/步数上限，旧max_time配置不再接受。
+
+代价强度c(t)=min(max,initial+growth×t)，本次时间奖励为 -∫c(t)dt，在实际积分区间上精确计算，包括跨越强度上限的情况。默认0、30、60、90秒时的每秒强度分别为0.1、0.4、0.7、1.0；90秒后强度保持1.0，累计代价继续增长。默认第一个0.1秒的时间奖励为-0.01005。
+
+加强时间代价可能促使策略更快完成，也可能诱导提前碰撞，需根据成功率、位移与失败类型对照。取消时限本身不能解决静止时正加速度被限速投影为0的问题。
 
 ### 2.3 速度与执行器限制
 
@@ -91,7 +100,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 20000 -
 
 图像宽高必须是至少为36的整数，`gamma` 必须满足 `0<gamma<1`。图像尺寸、物理任务等变化后，不应直接将旧模型当作相同任务恢复；当前恢复接口会核对配置。
 
-另外6维数值观测由 `ParkingEnv._observation()` 固定组织，依次是：归一化车速、前轮转角、上次实际加速度、上次实际转角速度、剩余时间比例、成功保持计数比例。x/y/航向主要通过图像表达，未另外拼成数值输入。人眼观看的状态面板不进入策略观测。
+另外6维数值观测由 `ParkingEnv._observation()` 固定组织，依次是：归一化车速、前轮转角、上次实际加速度、上次实际转角速度、归一化已用时间t/(t+time_observation_scale)、成功保持计数比例。x/y/航向主要通过图像表达，未另外拼成数值输入。人眼观看的状态面板不进入策略观测。
 
 ## 3. 命令行选项
 
@@ -156,12 +165,11 @@ $$
 | 距离尺度与截断 | `min(d/10, 2)` | 用10 m归一化距离，归一化值上限2；与航向项共同构成势函数 |
 | 航向权重 | `0.5` | 控制势函数对姿态误差的关注程度；增大可能让策略更重视对正 |
 | `shaping` | `10*(gamma*Phi(next)-Phi(before))` | 塑形倍率10，提供过程反馈；终端状态的next势函数取0 |
-| `time` | `-0.1*elapsed` | 轻微惩罚用时，`elapsed` 为本次实际推进的仿真秒数 |
+| `time` | `-∫min(max,initial+growth*t)dt` | 使用第2.2节JSON系数，随回合时间增长，按本次实际经过区间积分 |
 | `effort` | `-0.02*sum(u²)*elapsed` | 惩罚输入幅度，过大可能使动作不足，需要结合行为诊断 |
 | `smoothness` | `-0.02*sum((u-u_prev)²)` | 惩罚实际控制输入突变；此项没有乘elapsed，改变控制周期后需重新评估相对强度 |
 | `terminal` 成功 | `+100` | 全部成功条件连续满足后的一次性奖励 |
 | `terminal` 碰撞/越界 | `-100` | 碰撞、场景越界或驶出行驶区的一次性惩罚 |
-| `terminal` 超时 | `-20` | 到期未成功的一次性惩罚 |
 
 总奖励为上述5个命名分项相加。终端事件互斥；时间和幅度惩罚使用实际elapsed，提前失败时可能小于 `control_dt`。当前不单独惩罚邻车间隙，只将间隙作为记录指标。
 
@@ -219,7 +227,7 @@ PPO按完整rollout采样，请求20000步时通常实际运行20480步；以man
 
 | 设置 | 当前值 | 修改位置与含义 |
 |---|---|---|
-| 任务标识 | vertical-merged-v1 | `config.TASK_ID`，记录在训练、评估与检查点元数据 |
+| 任务标识 | vertical-unlimited-v2 | `config.TASK_ID`，记录在训练、评估与检查点元数据 |
 | 终端进度 | 累计步数每1000步，另有开始/结束 | `training.RunCallback`，预算、现实耗时、ETA、吞吐与近期指标 |
 | 统计窗口 | 最近最多100个完整回合 | 回报、终止比例、时长与误差；未结束回合不纳入 |
 | 验证与周期检查点 | 每10000环境步 | 同上，保存checkpoint、验证、更新best和latest |
@@ -231,7 +239,9 @@ PPO按完整rollout采样，请求20000步时通常实际运行20480步；以man
 | 窗口刷新间隔 | 至少0.1 s现实时间 | `env.render()`，最高约10 fps，仿真无需现实同步 |
 | 人眼画面 | 场景960×640，画布960×752 px | `display_frame()`，与策略灰度图分开 |
 
-检查点state保存所选时刻的任务、配置、步数、文件/权重哈希和最佳验证分数，恢复不会用父运行最终分数覆盖它。旧任务模型无法直接续训或进入当前统一评估。
+训练与评估均不设置回合截断。每10000训练步的验证同步执行，若车辆既未成功也未失败，会持续验证并每1000个验证动作打印EVAL PROGRESS，训练暂不继续采样。全局--steps不会截断验证；用户可Ctrl+C中止，保留已完成回合和未完成回合元数据，不为中断生成最终成功率。
+
+训练全局预算结束时保存unfinished_episode，不将该回合计作碰撞或失败；恢复不接续旧环境时钟。检查点state保存所选时刻的任务、配置、步数、文件/权重哈希和最佳验证分数，恢复不会用父运行最终分数覆盖它。旧任务模型无法直接续训或进入当前统一评估。
 
 ## 8. 调参和训练效率
 
@@ -244,8 +254,8 @@ PPO按完整rollout采样，请求20000步时通常实际运行20480步；以man
 7. 主存不足可减小回放；显存不足可先减小batch。图像或网络变化后重新训练。
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 20000 --seed 0 --device cuda --render --output output/runs/sac-merged-pilot-001
-parking-rl evaluate --algorithm sac --model output/runs/sac-merged-pilot-001/model.zip --episodes 100 --output output/evaluation/sac-merged-pilot-001
+parking-rl train --algorithm sac --config config/default.json --steps 20000 --seed 0 --device cuda --render --output output/runs/sac-unlimited-pilot-001
+parking-rl evaluate --algorithm sac --model output/runs/sac-unlimited-pilot-001/model.zip --episodes 100 --output output/evaluation/sac-unlimited-pilot-001
 ```
 
 正式比较保持两算法初值集、成功标准和实际环境预算一致，记录现实耗时。当前没有据此得出性能提升结论。所有参数以本项目源码与运行manifest为准。

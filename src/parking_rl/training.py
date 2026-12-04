@@ -44,6 +44,7 @@ class RunCallback(BaseCallback):
         self.recent_episodes=deque(maxlen=100)
         self.completed_episodes=0
         self.progress_started=None
+        self.last_info=None
 
     def _on_training_start(self):
         self.initial_steps=self.model.num_timesteps
@@ -69,6 +70,12 @@ class RunCallback(BaseCallback):
         print(f'{label} [{bar}] {fraction:.1%} | steps={completed}/{self.requested_steps}'
               f' | total_steps={total_steps} | elapsed={elapsed:.1f}s'
               f' | ETA={eta} | speed={speed:.1f} step/s | episodes={self.completed_episodes}',flush=True)
+        if self.last_info is not None and 'vehicle_state' in self.last_info:
+            info=self.last_info
+            print(f'TRAIN STATE | episode_sim_time={info["sim_time"]:.2f}s'
+                  f' | v={info["vehicle_state"][3]:.3f}m/s'
+                  f' | position_error={info["position_error_m"]:.3f}m'
+                  f' | reason={info.get("termination_reason") or "running"}',flush=True)
         count=len(self.recent_episodes)
         if not count:
             print('TRAIN STATS | recent_episodes=0 | return_mean=n/a | success=n/a'
@@ -79,7 +86,7 @@ class RunCallback(BaseCallback):
         out_of_bounds=reasons['scene_out_of_bounds']+reasons['road_out_of_bounds']
         print(f'TRAIN STATS | recent_episodes={count} | return_mean={mean("episode_return"):.3f}'
               f' | success={reasons["success"]/count:.1%} | collision={reasons["collision"]/count:.1%}'
-              f' | out_of_bounds={out_of_bounds/count:.1%} | timeout={reasons["timeout"]/count:.1%}'
+              f' | out_of_bounds={out_of_bounds/count:.1%}'
               f' | duration_mean={mean("sim_time"):.2f}s'
               f' | position_error_mean={mean("position_error_m"):.3f}m'
               f' | heading_error_mean={np.degrees(mean("heading_error_rad")):.2f}deg',flush=True)
@@ -89,6 +96,7 @@ class RunCallback(BaseCallback):
 
     def _on_step(self):
         for info in self.locals.get('infos',[]):
+            self.last_info=info
             if info.get('termination_reason'):
                 row={key:info.get(key) for key in ('termination_reason','sim_time','episode_return',
                                                   'position_error_m','heading_error_rad','max_state_violation',
@@ -104,7 +112,7 @@ class RunCallback(BaseCallback):
         if self.num_timesteps%1000==0:
             self.report_progress()
         if self.num_timesteps%10000==0:
-            print(f'VALIDATION START | total_steps={self.num_timesteps} | episodes=20',flush=True)
+            print(f'VALIDATION START | total_steps={self.num_timesteps} | episodes=20 | episode_time_limit=none',flush=True)
             checkpoint_name=f'checkpoint_{self.num_timesteps:09}'
             checkpoint=self.save(checkpoint_name)
             validation_states=make_initial_states(self.config,20,10000)
@@ -135,7 +143,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
         resume_manifest=json.loads((resume.parent/'manifest.json').read_text(encoding='utf-8'))
         checkpoint_state=json.loads(resume.with_suffix('.state.json').read_text(encoding='utf-8'))
         if resume_manifest.get('task_id')!=TASK_ID or checkpoint_state.get('task_id')!=TASK_ID:
-            raise ValueError('Checkpoint task definition differs from the merged task; start a new training run')
+            raise ValueError('Checkpoint task definition differs from the current task; start a new training run')
         saved_config=load_config(resume.parent/'config.json')
         if checkpoint_state['checkpoint_sha256']!=file_sha256(resume):
             raise ValueError('Checkpoint hash does not match its state metadata')
@@ -157,7 +165,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
     dirty=subprocess.run(['git','status','--porcelain'],cwd=root,capture_output=True,text=True)
     manifest={'task_id':TASK_ID,'algorithm':algorithm,'seed':seed,'requested_steps':steps,'hyperparameters':settings,
               'started_utc':datetime.now(timezone.utc).isoformat(),'git_commit':commit.stdout.strip(),
-              'source_dirty':bool(dirty.stdout.strip()),'status':'running',
+              'source_dirty':bool(dirty.stdout.strip()),'status':'running','episode_time_limit':None,
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
     env=ParkingEnv(config,render_mode='human' if render else None)
     env.mode_label='train'
@@ -201,6 +209,10 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
             save_checkpoint(model,output/'model',config,callback.best)
             manifest['actual_environment_steps']=model.num_timesteps
             manifest['additional_environment_steps']=model.num_timesteps-manifest.get('initial_environment_steps',0)
+        if hasattr(env,'vehicle_state') and not env._done:
+            manifest['unfinished_episode']={'sim_time':env.sim_time,
+                'integration_steps':env.integration_steps,'vehicle_state':env.vehicle_state.tolist(),
+                'episode_return':env.episode_return}
         manifest['elapsed_seconds']=time.perf_counter()-started
         manifest['best_validation_success_rate']=callback.best
         (output/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
