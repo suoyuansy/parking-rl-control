@@ -69,7 +69,6 @@ class ParkingEnv(gym.Env):
         self.vehicle_state = z.copy()
         self.episode_id += 1
         self.sim_time = 0.
-        self.integration_steps = 0
         self.control_steps = 0
         self.hold_count = 0
         self.previous_control = np.zeros(2)
@@ -114,7 +113,7 @@ class ParkingEnv(gym.Env):
         distance,angle = self._errors()
         return {**geometry,'is_success':reason=='success','termination_reason':reason,
                 'vehicle_state':self.vehicle_state.copy(),'sim_time':self.sim_time,
-                'integration_steps':self.integration_steps,
+                'control_steps':self.control_steps,
                 'position_error_m':distance,'heading_error_rad':abs(angle),
                 'physical_action':control.copy(),'reward_terms':terms,'reward':float(reward),
                 'episode_return':self.episode_return,
@@ -130,24 +129,17 @@ class ParkingEnv(gym.Env):
         control = physical_action(self.vehicle_state,action,c)
         before = self._potential()
         start_time = self.sim_time
-        executed_substeps = 0
-        reason = None
-        for _ in range(round(c.control_dt/c.integration_dt)):
-            self.vehicle_state = integrate(self.vehicle_state,control,c.integration_dt,c.wheelbase)
-            executed_substeps += 1
-            self.integration_steps += 1
-            self.sim_time = self.integration_steps*c.integration_dt
-            reason,geometry = assess_state(self.vehicle_state,self.scene,c)
-            self.min_clearance = min(self.min_clearance,geometry['obstacle_clearance_m'])
-            v,delta = self.vehicle_state[3:]
-            violation = max(c.v_min-v,v-c.v_max,abs(delta)-c.steering_max,0.)
-            self.max_violation = max(self.max_violation,float(violation))
-            self.max_speed_violation=max(self.max_speed_violation,float(max(c.v_min-v,v-c.v_max,0.)))
-            self.max_steering_violation=max(self.max_steering_violation,float(max(abs(delta)-c.steering_max,0.)))
-            if reason:
-                break
-        elapsed = executed_substeps*c.integration_dt
+        elapsed = c.control_dt
+        self.vehicle_state = integrate(self.vehicle_state,control,elapsed,c.wheelbase)
         self.control_steps += 1
+        self.sim_time = self.control_steps*c.control_dt
+        reason,geometry = assess_state(self.vehicle_state,self.scene,c)
+        self.min_clearance = min(self.min_clearance,geometry['obstacle_clearance_m'])
+        v,delta = self.vehicle_state[3:]
+        violation = max(c.v_min-v,v-c.v_max,abs(delta)-c.steering_max,0.)
+        self.max_violation = max(self.max_violation,float(violation))
+        self.max_speed_violation=max(self.max_speed_violation,float(max(c.v_min-v,v-c.v_max,0.)))
+        self.max_steering_violation=max(self.max_steering_violation,float(max(abs(delta)-c.steering_max,0.)))
         distance,angle = self._errors()
         within_goal = (reason is None and self.scene.target.covers(footprint(self.vehicle_state,c))
                        and distance<=c.position_tolerance and abs(angle)<=c.heading_tolerance

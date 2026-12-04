@@ -13,7 +13,6 @@ from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
 from .config import EnvConfig, TASK_ID, load_config
 from .env import ParkingEnv
-from .evaluation import evaluate_model, make_initial_states
 from .provenance import file_sha256, save_checkpoint
 
 
@@ -40,7 +39,6 @@ class RunCallback(BaseCallback):
     def __init__(self,directory,config,render=False):
         super().__init__()
         self.directory,self.config,self.render=directory,config,render
-        self.best=-1.
         self.recent_episodes=deque(maxlen=100)
         self.completed_episodes=0
         self.progress_started=None
@@ -92,7 +90,7 @@ class RunCallback(BaseCallback):
               f' | heading_error_mean={np.degrees(mean("heading_error_rad")):.2f}deg',flush=True)
 
     def save(self,name):
-        return save_checkpoint(self.model,self.directory/name,self.config,self.best)
+        return save_checkpoint(self.model,self.directory/name,self.config)
 
     def _on_step(self):
         for info in self.locals.get('infos',[]):
@@ -112,24 +110,13 @@ class RunCallback(BaseCallback):
         if self.num_timesteps%1000==0:
             self.report_progress()
         if self.num_timesteps%10000==0:
-            print(f'VALIDATION START | total_steps={self.num_timesteps} | episodes=20 | episode_time_limit=none',flush=True)
             checkpoint_name=f'checkpoint_{self.num_timesteps:09}'
-            checkpoint=self.save(checkpoint_name)
-            validation_states=make_initial_states(self.config,20,10000)
-            summary=evaluate_model(self.model,self.config,self.directory/'validation'/str(self.num_timesteps),
-                                   initial_states=validation_states,
-                                   model_reference={'checkpoint':checkpoint_name+'.zip',
-                                                    'checkpoint_sha256':checkpoint['checkpoint_sha256']})
-            print(f'VALIDATION RESULT | total_steps={self.num_timesteps}'
-                  f' | success={summary["success_rate"]:.1%}'
-                  f' | max_state_violation={summary["max_state_violation"]:.3g}',flush=True)
-            improved=summary['success_rate']>self.best
-            if improved:
-                self.best=summary['success_rate']
-                self.save('best')
+            self.save(checkpoint_name)
             self.save('latest')
             (self.directory/'progress.json').write_text(json.dumps({'environment_steps':self.num_timesteps,
-                'task_id':TASK_ID,'best_validation_success_rate':self.best,'latest_validation':summary},indent=2),encoding='utf-8')
+                'task_id':TASK_ID,'evaluation_mode':'manual','checkpoint':checkpoint_name+'.zip'},indent=2),encoding='utf-8')
+            print(f'CHECKPOINT SAVED | total_steps={self.num_timesteps}'
+                  f' | checkpoint={checkpoint_name}.zip | evaluation=manual',flush=True)
         return True
 
 
@@ -166,6 +153,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
     manifest={'task_id':TASK_ID,'algorithm':algorithm,'seed':seed,'requested_steps':steps,'hyperparameters':settings,
               'started_utc':datetime.now(timezone.utc).isoformat(),'git_commit':commit.stdout.strip(),
               'source_dirty':bool(dirty.stdout.strip()),'status':'running','episode_time_limit':None,
+              'evaluation_mode':'manual',
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
     env=ParkingEnv(config,render_mode='human' if render else None)
     env.mode_label='train'
@@ -173,8 +161,6 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
     started=time.perf_counter()
     model=None
     callback=RunCallback(output,config,render)
-    if checkpoint_state is not None:
-        callback.best=checkpoint_state['best_validation_success_rate']
     try:
         if resume is None:
             model=build_model(algorithm,wrapped,seed=seed,device=device)
@@ -186,8 +172,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
             manifest['resumed_from_checkpoint']=resume.name
             manifest['resume_reference']={'run':resume.parent.name,
                 'checkpoint':resume.name,'checkpoint_sha256':checkpoint_state['checkpoint_sha256'],
-                'source_git_commit':resume_manifest.get('git_commit'),
-                'best_validation_success_rate':callback.best}
+                'source_git_commit':resume_manifest.get('git_commit')}
             manifest['replay_restored']=False
             if algorithm=='sac':
                 model.learning_starts=model.num_timesteps+int(manifest['hyperparameters']['learning_starts'])
@@ -206,15 +191,14 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
         raise
     finally:
         if model is not None:
-            save_checkpoint(model,output/'model',config,callback.best)
+            save_checkpoint(model,output/'model',config)
             manifest['actual_environment_steps']=model.num_timesteps
             manifest['additional_environment_steps']=model.num_timesteps-manifest.get('initial_environment_steps',0)
         if hasattr(env,'vehicle_state') and not env._done:
             manifest['unfinished_episode']={'sim_time':env.sim_time,
-                'integration_steps':env.integration_steps,'vehicle_state':env.vehicle_state.tolist(),
+                'control_steps':env.control_steps,'vehicle_state':env.vehicle_state.tolist(),
                 'episode_return':env.episode_return}
         manifest['elapsed_seconds']=time.perf_counter()-started
-        manifest['best_validation_success_rate']=callback.best
         (output/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
         callback.report_progress(manifest['status'])
         wrapped.close()

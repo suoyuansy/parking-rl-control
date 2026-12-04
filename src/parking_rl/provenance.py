@@ -24,14 +24,13 @@ def policy_sha256(model):
     return digest.hexdigest()
 
 
-def save_checkpoint(model,path,config,best_validation_success_rate=-1.):
+def save_checkpoint(model,path,config):
     path=Path(path).with_suffix('.zip')
     pending=path.with_name(path.stem+'.pending.zip')
     model.save(pending)
     pending.replace(path)
     metadata={'task_id':TASK_ID,'checkpoint_sha256':file_sha256(path),'policy_sha256':policy_sha256(model),
-              'environment_steps':model.num_timesteps,'effective_config':config.to_dict(),
-              'best_validation_success_rate':float(best_validation_success_rate)}
+              'environment_steps':model.num_timesteps,'effective_config':config.to_dict()}
     sidecar=path.with_suffix('.state.json')
     temporary=sidecar.with_suffix('.pending')
     temporary.write_text(json.dumps(metadata,indent=2),encoding='utf-8')

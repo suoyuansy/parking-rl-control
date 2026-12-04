@@ -2,6 +2,7 @@ import math
 from dataclasses import replace
 import numpy as np
 import pytest
+import parking_rl.env as environment_module
 from parking_rl.config import EnvConfig, load_config
 from parking_rl.env import ParkingEnv
 
@@ -62,13 +63,13 @@ def test_control_step_advances_clock_without_wall_clock_wait():
     assert not done and not truncated
 
 
-def test_world_exit_stops_first_substep_and_does_not_clip_position():
+def test_world_exit_is_terminal_at_fixed_step_end_without_clipping_position():
     env = ParkingEnv()
     env.reset(options={'state':[-8.195,8,0,-1,0]})
     obs, reward, done, truncated, info = env.step(np.zeros(2))
     assert done and not truncated and reward < -50
     assert info['termination_reason'] == 'scene_out_of_bounds'
-    assert info['sim_time'] == pytest.approx(.01)
+    assert info['sim_time'] == pytest.approx(.1)
     assert info['vehicle_state'][0] < -8.2
     assert info['world_violation_m'] > 0
     assert env.observation_space.contains(obs)
@@ -76,12 +77,12 @@ def test_world_exit_stops_first_substep_and_does_not_clip_position():
         env.step(np.zeros(2))
 
 
-def test_collision_stops_before_full_control_period():
+def test_collision_is_terminal_at_fixed_step_end():
     env = ParkingEnv()
     env.reset(options={'state':[2.8,5.82,math.pi/2,-1,0]})
     _, _, done, _, info = env.step(np.zeros(2))
     assert done and info['termination_reason'] == 'collision'
-    assert info['sim_time'] < .1
+    assert info['sim_time'] == pytest.approx(.1)
 
 
 def test_success_requires_five_consecutive_stopped_steps():
@@ -106,17 +107,45 @@ def test_episode_continues_past_thirty_seconds_without_termination_or_truncation
     assert env.observation_space.contains(obs)
 
 
-def test_clock_is_derived_from_executed_integration_ticks():
+def test_clock_is_derived_from_unified_control_step_count():
     env = ParkingEnv()
     env.reset(options={'state':[0,8,math.pi/2,0,0]})
     for _ in range(3):
         env.step([0,0])
-    assert env.integration_steps == 30
-    assert env.sim_time == env.integration_steps*env.config.integration_dt
+    assert env.control_steps == 3
+    assert env.sim_time == env.control_steps*env.config.control_dt
+    assert not hasattr(env.config,'integration_dt')
     env.reset(options={'state':[-8.195,8,0,-1,0]})
     _, _, done, _, info = env.step([0,0])
-    assert done and env.integration_steps == 1
-    assert info['sim_time'] == .01
+    assert done and env.control_steps == 1
+    assert info['sim_time'] == .1
+
+
+def test_each_action_performs_one_rk4_update_and_one_geometry_check(monkeypatch):
+    env=ParkingEnv()
+    env.reset(options={'state':[0,8,math.pi/2,-.5,.1]})
+    original_integrate=environment_module.integrate
+    original_assess=environment_module.assess_state
+    updates=[]
+    checks=[]
+    def integrate_once(state,control,dt,wheelbase):
+        updates.append(dt)
+        return original_integrate(state,control,dt,wheelbase)
+    def assess_once(state,scene,config):
+        checks.append(state.copy())
+        return original_assess(state,scene,config)
+    monkeypatch.setattr(environment_module,'integrate',integrate_once)
+    monkeypatch.setattr(environment_module,'assess_state',assess_once)
+    env.step([0,0])
+    assert updates==[.1]
+    assert len(checks)==1
+
+
+def test_removed_substep_configuration_is_rejected(tmp_path):
+    path=tmp_path/'substeps.json'
+    path.write_text('{"integration_dt":0.01}',encoding='utf-8')
+    with pytest.raises(ValueError,match='integration_dt'):
+        load_config(path)
 
 
 def test_elapsed_time_observation_starts_at_zero_and_increases():

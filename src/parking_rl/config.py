@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-TASK_ID = 'vertical-unlimited-v2'
+TASK_ID = 'vertical-fixedstep-v3'
 
 
 @dataclass(frozen=True)
@@ -14,7 +14,6 @@ class EnvConfig:
     rear: float = .8
     width: float = 1.8
     control_dt: float = .1
-    integration_dt: float = .01
     time_observation_scale: float = 30.
     time_penalty_initial: float = .1
     time_penalty_growth: float = .01
@@ -42,7 +41,7 @@ class EnvConfig:
                 raise ValueError(f'{key} must be an integer')
         if not all(math.isfinite(getattr(self,key)) for key in ('goal_x','goal_y','goal_heading')):
             raise ValueError('Goal coordinates and heading must be finite')
-        positive = ('wheelbase','front','rear','width','control_dt','integration_dt',
+        positive = ('wheelbase','front','rear','width','control_dt',
                     'time_observation_scale','time_penalty_max',
                     'steering_max','acceleration_max','omega_max',
                     'position_tolerance','heading_tolerance','speed_tolerance',
@@ -58,9 +57,6 @@ class EnvConfig:
             raise ValueError('Require v_min < v_max == 0 (stationary reset) and 0 < gamma < 1')
         if self.steering_max >= math.pi / 2:
             raise ValueError('Invalid steering bound')
-        ratio = self.control_dt / self.integration_dt
-        if not math.isclose(ratio, round(ratio), abs_tol=1e-8):
-            raise ValueError('Control interval must contain whole integration steps')
         if self.hold_steps < 1 or min(self.image_width,self.image_height) < 36:
             raise ValueError('Invalid holding interval or CNN image size')
 
@@ -75,4 +71,6 @@ def load_config(path=None):
         raise ValueError('The stage field has been removed; use the current merged-task configuration')
     if 'max_time' in data:
         raise ValueError('The max_time field has been removed; episodes have no time limit')
+    if 'integration_dt' in data:
+        raise ValueError('The integration_dt field has been removed; use the unified control_dt time step')
     return EnvConfig(**data)

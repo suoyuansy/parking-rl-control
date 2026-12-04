@@ -119,7 +119,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
         provenance['completed_episodes']=len(results)
         if active_episode is not None:
             provenance['unfinished_episode']={'episode':active_episode,'sim_time':env.sim_time,
-                'integration_steps':env.integration_steps,'vehicle_state':env.vehicle_state.tolist(),
+                'control_steps':env.control_steps,'vehicle_state':env.vehicle_state.tolist(),
                 'episode_return':env.episode_return}
         (output/'episodes.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
         (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')

@@ -4,7 +4,6 @@
   "rear": 0.8,
   "width": 1.8,
   "control_dt": 0.1,
-  "integration_dt": 0.01,
   "v_min": -1.2,
   "v_max": 0.0,
   "steering_max": 0.6,

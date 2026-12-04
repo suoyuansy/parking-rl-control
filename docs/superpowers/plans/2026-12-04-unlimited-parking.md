@@ -44,3 +44,22 @@ Files: README.md, TECHNICAL_PLAN.md, PROGRESS.md, docs/PARAMETERS.md
 交付操作：将实现、必要测试与进度提交并推送main，实际远端同步以交付时终端验证为准。
 
 验证记录：16个RED用例按预期失败；GREEN全套61 passed in 42.55s。标准CUDA入口、环境检查、独立只读审查及文档一致性检查通过。
+
+## Task 4: 手动独立评估（用户后续明确要求，2026-12-04）
+
+范围：移出所有训练中同步验证，不在训练结束后自动评估，继续保留evaluate命令、周期检查点和latest。车辆/观测/奖励不改，任务身份仍为vertical-unlimited-v2，旧版同任务检查点可继续恢复。
+Files: training.py、provenance.py、tests/test_training.py，以及README、TECHNICAL_PLAN、PROGRESS和参数手册。
+- [x] RED：10000/20000步回调不得调用评估；真实SAC采样跨过10000步继续到10001；兼容带旧验证元数据的检查点。
+- [x] GREEN：移除评估依赖、best选择与虚假验证分数字段，周期只保存checkpoint/latest及进度；新manifest标记evaluation_mode=manual。
+- [x] 文档：明确积分、策略观测/经验采样和回放抽样三个频率，逐项解释6维数值状态；更新手动评估流程。
+- [x] 验证：全套测试、环境检查、标准CUDA短训练/恢复、只读审查与文档核对，提交推送后核对远端。
+
+## Task 5: 统一0.1秒步长（用户最新明确要求，2026-12-04）
+
+最新范围覆盖Task4的任务身份兼容约定：统一更新的数值与碰撞分辨率不同，任务标识升为vertical-fixedstep-v3，旧模型文件保留但不直接恢复。
+- [x] RED：每动作仅一次integrate和一次assess_state；固定步末检测终止、控制计数时钟；旧integration_dt配置明确拒绝。
+- [x] GREEN：删除integration_dt字段和小步循环，统一使用control_dt=0.1，观测、时钟与经验一对一；控制步数写入活动回合元数据。
+- [x] 同步默认JSON、25字段参数手册、时序与6维状态说明；保留内部时间用于奖励与观测。
+- [x] 运行全套测试、标准CUDA入口和独立只读复核；提交推送核对远端。
+
+本轮最终验证：Task4原实现4项RED失败，Task5原实现6项RED失败；最终全套66 passed in27.09s。25项默认值、13个文件说明、55个链接和15条CLI示例核对通过。标准CUDA SAC5002步包含2次更新，PPO1024步/10轮更新，v3恢复与独立评估通过。旧v2拒绝检查最初因验证脚本解码中文stderr失败，改为检查原始字节后通过，未更改用户环境或产品编码设置。所有临时验证目录已清理。

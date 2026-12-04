@@ -252,7 +252,7 @@ def test_evaluation_preserves_provenance_and_geometric_violation(tmp_path):
     assert 'reward_shaping' in header and 'world_violation_m' in header
 
 
-def test_resume_uses_selected_checkpoint_score_not_parent_final_state(tmp_path):
+def test_resume_accepts_legacy_validation_metadata_without_creating_new_scores(tmp_path):
     first=tmp_path/'first'
     train_run('ppo',first,steps=16)
     shutil.copyfile(first/'model.zip',first/'selected.zip')
@@ -264,9 +264,12 @@ def test_resume_uses_selected_checkpoint_score_not_parent_final_state(tmp_path):
     parent['best_validation_success_rate']=.99
     (first/'manifest.json').write_text(json.dumps(parent))
     resumed=train_run('ppo',tmp_path/'resumed',steps=8,resume=first/'selected.zip')
-    assert resumed['best_validation_success_rate']==.7
+    assert resumed['initial_environment_steps']==16
+    assert resumed['resume_reference']['checkpoint_sha256']==checkpoint['checkpoint_sha256']
+    assert resumed['evaluation_mode']=='manual'
+    assert 'best_validation_success_rate' not in resumed
     restored=json.loads((tmp_path/'resumed'/'model.state.json').read_text())
-    assert restored['best_validation_success_rate']==.7
+    assert 'best_validation_success_rate' not in restored
     assert restored['task_id']==TASK_ID
 
 
@@ -293,20 +296,52 @@ def test_cli_resume_keeps_checkpoint_physics_without_explicit_config(tmp_path):
     assert json.loads((output/'config.json').read_text())['wheelbase']==2.8
 
 
-def test_best_checkpoint_records_merged_task_validation_score(tmp_path,monkeypatch):
+@pytest.mark.parametrize('steps',[10000,20000])
+def test_periodic_checkpoint_saves_without_running_validation(tmp_path,monkeypatch,capsys,steps):
     model=build_model('ppo',ParkingEnv())
-    model.num_timesteps=10000
+    model.num_timesteps=steps
     callback=RunCallback(tmp_path,EnvConfig())
     callback.init_callback(model)
-    callback.num_timesteps=10000
+    callback.num_timesteps=steps
     callback.locals={'infos':[]}
-    monkeypatch.setattr('parking_rl.training.evaluate_model',lambda *a,**k:{'success_rate':.9,'max_state_violation':0.})
+    def unexpected_evaluation(*args,**kwargs):
+        raise AssertionError('Training must not invoke synchronous evaluation')
+    monkeypatch.setattr(training,'evaluate_model',unexpected_evaluation,raising=False)
+    monkeypatch.setattr('parking_rl.evaluation.evaluate_model',unexpected_evaluation)
     callback._on_step()
-    best=json.loads((tmp_path/'best.state.json').read_text())
     latest=json.loads((tmp_path/'latest.state.json').read_text())
-    assert best['best_validation_success_rate']==.9
-    assert latest['best_validation_success_rate']==.9
-    assert best['task_id']==TASK_ID
+    progress=json.loads((tmp_path/'progress.json').read_text())
+    assert (tmp_path/f'checkpoint_{steps:09}.zip').is_file()
+    assert latest['environment_steps']==steps and latest['task_id']==TASK_ID
+    assert progress['environment_steps']==steps and progress['evaluation_mode']=='manual'
+    assert 'latest_validation' not in progress
+    assert 'best_validation_success_rate' not in latest
+    assert not (tmp_path/'validation').exists() and not (tmp_path/'best.zip').exists()
+    output=capsys.readouterr().out
+    assert 'CHECKPOINT SAVED' in output
+    assert 'VALIDATION START' not in output and 'EVAL START' not in output
+
+
+def test_real_sac_collection_continues_past_the_former_validation_boundary(tmp_path,monkeypatch,capsys):
+    original_settings=training._settings
+    def collection_settings(algorithm,config):
+        settings=original_settings(algorithm,config)
+        settings['learning_starts']=10002
+        return settings
+    monkeypatch.setattr(training,'_settings',collection_settings)
+    def unexpected_evaluation(*args,**kwargs):
+        raise AssertionError('Training must continue collecting across 10000 steps')
+    monkeypatch.setattr(training,'evaluate_model',unexpected_evaluation,raising=False)
+    monkeypatch.setattr('parking_rl.evaluation.evaluate_model',unexpected_evaluation)
+    result=train_run('sac',tmp_path/'run',steps=10001,device='cpu',
+                     config=replace(EnvConfig(),image_width=36,image_height=36))
+    assert result['status']=='finished' and result['actual_environment_steps']==10001
+    assert result['evaluation_mode']=='manual'
+    assert (tmp_path/'run'/'model.zip').is_file()
+    assert (tmp_path/'run'/'checkpoint_000010000.zip').is_file()
+    assert not (tmp_path/'run'/'validation').exists()
+    output=capsys.readouterr().out
+    assert 'TRAIN FINISHED' in output and 'VALIDATION START' not in output
 
 
 def test_fixed_evaluation_initial_states_cover_the_merged_domain():
@@ -318,11 +353,15 @@ def test_fixed_evaluation_initial_states_cover_the_merged_domain():
     assert np.min(first[:,0])<=-4.2 and np.max(first[:,0])>=4.2
 
 
-def test_legacy_task_checkpoint_is_rejected_before_creating_output(tmp_path):
+@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2'])
+def test_legacy_task_checkpoint_is_rejected_before_creating_output(tmp_path,old_task_id):
     source=tmp_path/'source'
     train_run('ppo',source,steps=8)
     manifest=json.loads((source/'manifest.json').read_text())
-    manifest.pop('task_id')
+    if old_task_id is None:
+        manifest.pop('task_id')
+    else:
+        manifest['task_id']=old_task_id
     (source/'manifest.json').write_text(json.dumps(manifest))
     output=tmp_path/'resumed'
     with pytest.raises(ValueError,match='task definition'):
