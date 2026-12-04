@@ -2,7 +2,7 @@
 
 智能控制课程自动泊车项目。使用 Python 建立二维灰度泊车环境，采用 SAC 和 PPO 学习加速度、前轮转角速度控制，在固定邻车和道路约束下完成倒车入库。先实现垂直泊车，再扩展平行泊车。
 
-当前阶段：垂直环境和训练链路验证。已实现运动学、车身几何、混合观测、奖励、边界终止、SAC/PPO训练、终端进度统计与模型恢复评估入口；当前 Conda/CUDA 环境中75项自动测试通过。正式多种子训练与平行泊车尚未完成，不能把构造轨迹或短运行当作学习策略验收。
+当前阶段：垂直环境和训练链路验证。已实现运动学、车身几何、混合观测、奖励、边界终止、SAC/PPO训练、终端进度统计与模型恢复评估入口；最新回归结果及CUDA验证范围见 [项目进度](PROGRESS.md)。正式多种子训练与平行泊车尚未完成，不能把构造轨迹或短运行当作学习策略验收。
 
 ## 1. 任务描述
 
@@ -33,9 +33,11 @@
 
 ![固定邻车的垂直泊车场景草图](docs/assets/vertical-parking-proposal.png)
 
-图中上方为行驶通道，下方中间为目标车位，两侧车辆位置固定。圆点为车辆后轴中心，车头短线用于区分朝向。目标车身轮廓是虚拟标记，不参与碰撞判定。
+图中上方为行驶通道，下方中间为目标车位，两侧车辆位置固定。圆点为车辆后轴中心，车头短线用于区分朝向。目标车身轮廓是虚拟标记，不参与碰撞判定。深黑实心矩形是邻车；浅灰色中央区域才是成功判定使用的目标车位，灰色细线框是理想车身姿态参考，不要求实际车身与细框重合。
 
 第一版默认设定：车长 4.4 m、车宽 1.8 m、轴距 2.6 m，目标车位 2.8 m × 5.8 m，通道宽 6.2 m。初值范围和场景可行性须在环境阶段验证。
+
+当前成功阈值：后轴位置误差≤0.15 m、车身航向误差≤10°、车速绝对值≤0.05 m/s、前轮转角绝对值≤0.15 rad（约8.59°），无碰撞/越界且完整车身位于浅灰车位内，连续满足5步（0.5仿真秒）。航向和前轮转角已分别从3°、0.05 rad放宽；物理转角上限仍为0.6 rad。整车入位与角度是同时生效的条件，满足10°容差仍可能因车角越过车位线而未成功。
 
 [无文字灰度草图](docs/assets/vertical-parking-grayscale.png)目前是场景示意；策略图像默认采用 1×96×144，不能直接将草图尺寸当作训练接口。
 
@@ -142,7 +144,7 @@ parking-rl check-env
 parking-rl --help
 ```
 
-`pip check` 应报告无依赖冲突，测试应全部通过，`check-env` 应完成环境检查。GPU 版还应输出 `CUDA available: True` 和显卡名称；若为 False，先核对安装的 PyTorch、当前解释器和驱动，再开始 GPU 训练。当前CUDA环境的测试基线为75项通过；没有CUDA时，2项GPU训练用例会自动跳过。新安装或依赖变更后仍需以本机实际验证为准。
+`pip check` 应报告无依赖冲突，测试应全部通过，`check-env` 应完成环境检查。GPU 版还应输出 `CUDA available: True` 和显卡名称；若为 False，先核对安装的 PyTorch、当前解释器和驱动，再开始 GPU 训练。最新测试结果见 [项目进度](PROGRESS.md)；没有CUDA时，2项GPU训练用例会自动跳过。新安装或依赖变更后仍需以本机实际验证为准。
 
 保存恢复测试分别覆盖CPU训练和CUDA训练后恢复到CPU：先严格核对权重，再在同一设备比较推理输出。`deterministic=True` 固定动作选择方式，CPU与GPU的浮点计算仍可能有微小差异，不能据此认定模型保存失败。[PyTorch数值精度说明](https://docs.pytorch.org/docs/main/notes/numerical_accuracy.html)
 
@@ -223,6 +225,12 @@ parking-rl evaluate --algorithm ppo --model output/runs/ppo-feasible-pilot-001/m
 ### 5.3 训练可视化与速度
 
 在训练命令中添加 `--render` 即可显示车辆、邻车、道路、目标、后轴轨迹、仿真时间、输入、状态及奖励。关闭窗口或按q只关闭展示，训练继续。新源码在下一次启动时加载，正在运行的进程使用已加载版本。
+
+本次放宽成功阈值仅改变新默认配置，不会修改运行中的环境或模型旁的config.json。旧模型恢复仍沿用其配置快照，单纯恢复不会自动使用新阈值；恢复显式提供不同配置仍会被拒绝。使用新默认成功标准可在项目根目录新建训练：
+
+```powershell
+parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cuda --render --output output/runs/sac-feasible-relaxed-001
+```
 
 仿真统一采用 `control_dt=0.1` 秒：每次选择一个新动作，执行一次0.1秒RK4更新，在步末检查完整车身碰撞/越界，计算奖励并生成下一份观测；不再细分0.01秒，也没有独立integration_dt参数。每个动作对应一条交互经验，包括发生失败的动作。
 
@@ -347,7 +355,7 @@ parking-rl-control/
 | [src/parking_rl/evaluation.py](src/parking_rl/evaluation.py) | `make_initial_states()`、`evaluate_model()` | 生成固定种子的评估初值，以确定性动作独立评估，汇总成功率、误差、约束和推理耗时；当前同时保存逐回合结果、轨迹和首例图像 |
 | [src/parking_rl/provenance.py](src/parking_rl/provenance.py) | `file_sha256()`、`policy_sha256()`、`save_checkpoint()` | 计算文件/策略指纹，先写临时文件再替换模型及状态文件，记录配置、任务标识和累计步数，支撑恢复与结果追溯；通常无需在调参时修改 |
 | [tests/test_dynamics_geometry.py](tests/test_dynamics_geometry.py) | 运动学与几何测试 | 核对解析运动、倒车转向、动作限制、后轴参考、整车越界、交叉碰撞、非凸道路和配置拒绝 |
-| [tests/test_env.py](tests/test_env.py) | 环境行为测试 | 核对随机种子、观测、同步时钟、步末失败判定、成功保持、无时限时钟、递增时间代价及非法状态/动作 |
+| [tests/test_env.py](tests/test_env.py) | 环境行为测试 | 核对随机种子、观测、同步时钟、步末失败判定、成功保持、放宽角度及真实车位与理想细框的区别、无时限时钟、递增时间代价及非法状态/动作 |
 | [tests/test_sac_schedule.py](tests/test_sac_schedule.py) | SAC真实采样与学习调度 | 使用正式超参数核对32步内权重保持、随后8轮更新、5000步暖启动及预算按采样块完成；图像缩小仅用于降低自动测试成本 |
 | [tests/test_training.py](tests/test_training.py) | 训练与评估集成测试 | 核对两算法CPU/CUDA训练后的权重与CPU推理恢复、终端统计窗口和恢复进度、输出目录保护、评估身份/配置、模型指纹、任务兼容性、混合初值、周期保存和不阻塞训练；短学习只验证程序链路 |
 

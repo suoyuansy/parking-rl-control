@@ -27,9 +27,9 @@ class EnvConfig:
     goal_y: float = 1.4
     goal_heading: float = math.pi / 2
     position_tolerance: float = .15
-    heading_tolerance: float = math.pi / 60
+    heading_tolerance: float = math.pi / 18
     speed_tolerance: float = .05
-    steering_tolerance: float = .05
+    steering_tolerance: float = .15
     hold_steps: int = 5
     image_width: int = 144
     image_height: int = 96

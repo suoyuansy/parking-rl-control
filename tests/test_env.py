@@ -5,6 +5,7 @@ import pytest
 import parking_rl.env as environment_module
 from parking_rl.config import EnvConfig, load_config
 from parking_rl.env import ParkingEnv
+from parking_rl.geometry import footprint
 
 
 def test_default_initial_states_cover_the_merged_ranges_without_selecting_a_stage():
@@ -94,6 +95,59 @@ def test_success_requires_five_consecutive_stopped_steps():
         assert obs['state'][-1] == pytest.approx((i+1)/5)
     assert reward > 90 and info['is_success']
     assert info['termination_reason'] == 'success'
+
+
+def test_relaxed_default_angles_allow_a_covered_car_to_finish_after_five_steps():
+    env=ParkingEnv()
+    try:
+        env.reset(options={'state':[0,1.4,math.pi/2+math.radians(6),0,.1]})
+        assert env.scene.target.covers(footprint(env.vehicle_state,env.config))
+        for i in range(5):
+            obs,_,done,truncated,info=env.step([1,0])
+            assert not truncated and done is (i==4)
+            assert obs['state'][-1]==pytest.approx((i+1)/5)
+        assert info['termination_reason']=='success'
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize('x,heading_error_deg,steering',[(.145,10.5,0.),(0.,0.,.16)])
+def test_relaxed_angles_still_reject_errors_above_the_new_thresholds(x,heading_error_deg,steering):
+    env=ParkingEnv()
+    try:
+        env.reset(options={'state':[x,1.4,math.pi/2+math.radians(heading_error_deg),0,steering]})
+        assert env.scene.target.covers(footprint(env.vehicle_state,env.config))
+        for _ in range(5):
+            obs,_,done,_,info=env.step([1,0])
+            assert not done and not info['is_success'] and obs['state'][-1]==0
+    finally:
+        env.close()
+
+
+def test_goal_uses_the_parking_region_instead_of_the_ideal_car_outline():
+    env=ParkingEnv()
+    try:
+        env.reset(options={'state':[0,1.5,math.pi/2,0,0]})
+        body=footprint(env.vehicle_state,env.config)
+        ideal=footprint([0,1.4,math.pi/2,0,0],env.config)
+        assert not ideal.covers(body) and env.scene.target.covers(body)
+        for _ in range(5):
+            _,_,_,_,info=env.step([1,0])
+        assert info['is_success']
+    finally:
+        env.close()
+
+
+def test_relaxed_heading_does_not_allow_a_car_corner_outside_the_parking_region():
+    env=ParkingEnv()
+    try:
+        env.reset(options={'state':[0,1.4,math.pi/2+math.radians(9),0,0]})
+        assert not env.scene.target.covers(footprint(env.vehicle_state,env.config))
+        for _ in range(5):
+            obs,_,done,_,info=env.step([1,0])
+            assert not done and not info['is_success'] and obs['state'][-1]==0
+    finally:
+        env.close()
 
 
 def test_episode_continues_past_thirty_seconds_without_termination_or_truncation():
