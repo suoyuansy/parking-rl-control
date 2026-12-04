@@ -33,7 +33,8 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                 'algorithm_class':type(model).__name__,'policy_sha256':policy_sha256(model),
                 'model_environment_steps':model.num_timesteps,'effective_config':config.to_dict(),
                 'model_reference':model_reference or {'kind':'in_memory_model'},
-                'status':'running','episode_time_limit':None,'requested_episodes':len(states)}
+                'status':'running','episode_step_limit':config.max_episode_steps,
+                'episode_time_limit':config.max_episode_steps*config.control_dt,'requested_episodes':len(states)}
     (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     env = ParkingEnv(config,render_mode='rgb_array')
     env.mode_label = 'eval'
@@ -44,9 +45,10 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     flags=['collision','scene_out_of_bounds','road_out_of_bounds']
     reward_fields=['shaping','time','effort','smoothness','terminal']
     fields=['step','time','x','y','theta','v','delta','q_a','q_omega','a','omega','reward','reason',
-            'world_violation_m','speed_violation_mps','steering_violation_rad',*flags,
+            'world_violation_m','speed_violation_mps','steering_violation_rad',*flags,'terminated','truncated',
             *['reward_'+key for key in reward_fields]]
-    print(f'EVAL START | episodes={len(states)} | episode_time_limit=none | Ctrl+C interrupts evaluation',flush=True)
+    print(f'EVAL START | episodes={len(states)} | episode_step_limit={config.max_episode_steps}'
+          f' | episode_time_limit={config.max_episode_steps*config.control_dt:g}s | Ctrl+C interrupts evaluation',flush=True)
     try:
         for i,state in enumerate(states):
             obs,info=env.reset(options={'state':state})
@@ -58,7 +60,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
             with (output/f'trajectory_{i:03}.csv').open('w',encoding='utf-8',newline='') as handle:
                 writer=csv.writer(handle)
                 writer.writerow(fields)
-                writer.writerow([0,0,*state,0,0,0,0,0,'',0,0,0,False,False,False,0,0,0,0,0])
+                writer.writerow([0,0,*state,0,0,0,0,0,'',0,0,0,False,False,False,False,False,0,0,0,0,0])
                 done=False
                 step=0
                 while not done:
@@ -74,13 +76,15 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                     previous=control
                     writer.writerow([step,info['sim_time'],*info['vehicle_state'],*action,*control,reward,info['termination_reason'] or '',
                                      info['world_violation_m'],info['max_speed_violation_mps'],info['max_steering_violation_rad'],
-                                     *[info[key] for key in flags],*[info['reward_terms'][key] for key in reward_fields]])
+                                     *[info[key] for key in flags],terminated,truncated,
+                                     *[info['reward_terms'][key] for key in reward_fields]])
                     if step%1000==0:
                         handle.flush()
                         print(f'EVAL PROGRESS | episode={i+1}/{len(states)} | steps={step}'
                               f' | sim_time={info["sim_time"]:.2f}s | v={info["vehicle_state"][3]:.3f}m/s'
                               f' | position_error={info["position_error_m"]:.3f}m',flush=True)
             results.append({'episode':i,'initial_state':list(state),'is_success':info['is_success'],
+                            'control_steps':info['control_steps'],'terminated':terminated,'truncated':truncated,
                             'reason':info['termination_reason'],'sim_time':info['sim_time'],
                             'return':info['episode_return'],'position_error_m':info['position_error_m'],
                             'heading_error_rad':info['heading_error_rad'],

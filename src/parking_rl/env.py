@@ -112,6 +112,7 @@ class ParkingEnv(gym.Env):
     def _info(self,reason,geometry,control,terms,reward):
         distance,angle = self._errors()
         return {**geometry,'is_success':reason=='success','termination_reason':reason,
+                'terminated':reason not in (None,'step_limit'),'truncated':reason=='step_limit',
                 'vehicle_state':self.vehicle_state.copy(),'sim_time':self.sim_time,
                 'control_steps':self.control_steps,
                 'position_error_m':distance,'heading_error_rad':abs(angle),
@@ -148,13 +149,17 @@ class ParkingEnv(gym.Env):
         self.hold_count = self.hold_count+1 if within_goal else 0
         if reason is None and self.hold_count>=c.hold_steps:
             reason = 'success'
-        self._done = reason is not None
+        terminated = reason is not None
+        truncated = not terminated and self.control_steps>=c.max_episode_steps
+        if truncated:
+            reason = 'step_limit'
+        self._done = terminated or truncated
         scale = np.array([c.acceleration_max,c.omega_max])
-        terms = {'shaping':10*(c.gamma*(0. if self._done else self._potential())-before),
+        terms = {'shaping':10*(c.gamma*(0. if terminated else self._potential())-before),
                  'time':self._time_penalty(start_time,self.sim_time),
                  'effort':-.02*float(np.sum((control/scale)**2))*elapsed,
                  'smoothness':-.02*float(np.sum(((control-self.previous_control)/scale)**2)),
-                 'terminal':100. if reason=='success' else (-100. if reason else 0.)}
+                 'terminal':100. if reason=='success' else (-100. if terminated else 0.)}
         reward = float(sum(terms.values()))
         self.previous_control = control
         self.episode_return += reward
@@ -162,7 +167,7 @@ class ParkingEnv(gym.Env):
         self.last_info = self._info(reason,geometry,control,terms,reward)
         if self._done and self.render_mode=='human' and not self._viewer_closed:
             self._pending_terminal_frame=display_frame(self.vehicle_state,self.scene,c,self.last_info,self.trajectory)
-        return self._observation(),reward,self._done,False,self.last_info.copy()
+        return self._observation(),reward,terminated,truncated,self.last_info.copy()
 
     def render(self):
         if self.render_mode is None or not hasattr(self,'vehicle_state'):

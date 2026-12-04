@@ -198,7 +198,7 @@ def test_global_training_budget_preserves_an_unfinished_episode(tmp_path,capsys,
 
 
 @pytest.mark.parametrize('complete_first',[False,True])
-def test_unlimited_evaluation_continues_and_preserves_partial_results_on_interrupt(tmp_path,capsys,complete_first):
+def test_evaluation_preserves_partial_results_on_interrupt_before_the_step_limit(tmp_path,capsys,complete_first):
     class InterruptedPolicy:
         num_timesteps=0
         policy=torch.nn.Linear(1,1)
@@ -212,11 +212,11 @@ def test_unlimited_evaluation_continues_and_preserves_partial_results_on_interru
     states=([[0,1.4,np.pi/2,0,0]] if complete_first else [])+[[0,8,np.pi/2,0,0]]
     output=tmp_path/'evaluation'
     with pytest.raises(KeyboardInterrupt):
-        evaluate_model(model,EnvConfig(),output,initial_states=states)
+        evaluate_model(model,replace(EnvConfig(),max_episode_steps=2000),output,initial_states=states)
     assert model.calls==1051
     manifest=json.loads((output/'manifest.json').read_text())
     assert manifest['status']=='interrupted'
-    assert manifest['episode_time_limit'] is None
+    assert manifest['episode_time_limit']==200. and manifest['episode_step_limit']==2000
     assert manifest['completed_episodes']==int(complete_first)
     assert manifest['unfinished_episode']['sim_time']>100
     assert manifest['unfinished_episode']['episode']==int(complete_first)
@@ -354,7 +354,7 @@ def test_fixed_evaluation_initial_states_cover_the_merged_domain():
     assert np.min(first[:,0])<=-4.2 and np.max(first[:,0])>=4.2
 
 
-@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2','vertical-fixedstep-v3'])
+@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2','vertical-fixedstep-v3','vertical-feasible-v4'])
 def test_legacy_task_checkpoint_is_rejected_before_creating_output(tmp_path,old_task_id):
     source=tmp_path/'source'
     train_run('ppo',source,steps=8)

@@ -150,7 +150,7 @@ def test_relaxed_heading_does_not_allow_a_car_corner_outside_the_parking_region(
         env.close()
 
 
-def test_episode_continues_past_thirty_seconds_without_termination_or_truncation():
+def test_episode_continues_past_thirty_seconds_before_the_step_limit():
     env = ParkingEnv()
     env.reset(options={'state':[0,8,math.pi/2,0,0]})
     for _ in range(350):

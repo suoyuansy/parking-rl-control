@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-TASK_ID = 'vertical-feasible-v4'
+TASK_ID = 'vertical-stepcap-v5'
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,7 @@ class EnvConfig:
     rear: float = .8
     width: float = 1.8
     control_dt: float = .1
+    max_episode_steps: int = 1000
     time_observation_scale: float = 30.
     time_penalty_initial: float = .1
     time_penalty_growth: float = .01
@@ -36,7 +37,7 @@ class EnvConfig:
     gamma: float = .995
 
     def __post_init__(self):
-        for key in ('hold_steps','image_width','image_height'):
+        for key in ('hold_steps','max_episode_steps','image_width','image_height'):
             if not isinstance(getattr(self,key),int) or isinstance(getattr(self,key),bool):
                 raise ValueError(f'{key} must be an integer')
         if not all(math.isfinite(getattr(self,key)) for key in ('goal_x','goal_y','goal_heading')):
@@ -57,7 +58,7 @@ class EnvConfig:
             raise ValueError('Require v_min < v_max == 0 (stationary reset) and 0 < gamma < 1')
         if self.steering_max >= math.pi / 2:
             raise ValueError('Invalid steering bound')
-        if self.hold_steps < 1 or min(self.image_width,self.image_height) < 36:
+        if self.hold_steps < 1 or self.max_episode_steps < 1 or min(self.image_width,self.image_height) < 36:
             raise ValueError('Invalid holding interval or CNN image size')
 
     def to_dict(self):
@@ -70,7 +71,7 @@ def load_config(path=None):
     if 'stage' in data:
         raise ValueError('The stage field has been removed; use the current merged-task configuration')
     if 'max_time' in data:
-        raise ValueError('The max_time field has been removed; episodes have no time limit')
+        raise ValueError('The max_time field has been removed; use max_episode_steps')
     if 'integration_dt' in data:
         raise ValueError('The integration_dt field has been removed; use the unified control_dt time step')
     return EnvConfig(**data)

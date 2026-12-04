@@ -27,7 +27,7 @@
 | 垂直环境、模型与几何 | 19项基础测试与SB3检查通过 | `src/parking_rl/`、`tests/` |
 | SAC、PPO、保存恢复与评估 | 当前统一任务链路已验证，策略尚未达标；旧版试运行归档 | [首轮试运行报告](docs/experiments/PILOT_REPORT.md) |
 
-当前使用统一初值任务 `vertical-feasible-v4`，实现进度与验证证据以 `PROGRESS.md` 为准。
+当前使用统一初值任务 `vertical-stepcap-v5`，实现进度与验证证据以 `PROGRESS.md` 为准。
 
 ## 3. 垂直泊车场景
 
@@ -151,7 +151,7 @@ parking-rl --help
 **第6步：启动带场景显示的训练。**
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 20000 --seed 0 --device cuda --render --output output/runs/sac-feasible-pilot-001
+parking-rl train --algorithm sac --config config/default.json --steps 20000 --seed 0 --device cuda --render --output output/runs/sac-stepcap-pilot-001
 ```
 
 `--render` 显示当前训练中的真实车辆状态。SAC前5000步收集经验，之后每采集32步集中训练8轮，每轮从回放抽128条经验；20000步用于观察学习行为，不能保证学会泊车。后续训练、恢复和评估方法见第5.2节。
@@ -175,17 +175,17 @@ SAC和PPO均使用标准网络与超参数。每个回合重新采样初值，�
 先进行20000步学习行为试验，SAC/PPO择一运行；需要观察场景时加 `--render`：
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 20000 --seed 0 --device cuda --output output/runs/sac-feasible-pilot-001
-parking-rl train --algorithm ppo --config config/default.json --steps 20000 --seed 0 --device cuda --output output/runs/ppo-feasible-pilot-001
+parking-rl train --algorithm sac --config config/default.json --steps 20000 --seed 0 --device cuda --output output/runs/sac-stepcap-pilot-001
+parking-rl train --algorithm ppo --config config/default.json --steps 20000 --seed 0 --device cuda --output output/runs/ppo-stepcap-pilot-001
 ```
 
 输出目录必须尚不存在。若已执行第5.1节中的同名训练，应换用新编号。扩大预算示例：
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cuda --output output/runs/sac-feasible-seed0-001
+parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cuda --output output/runs/sac-stepcap-seed0-001
 ```
 
-`--steps` 是整次训练新增的环境交互次数，跨多个回合累计；每步推进完整0.1 s仿真时间，失败在步末判定。回合只在成功、碰撞或越界后结束，再随机重置；训练与验证均无回合时限或步数截断。SAC默认前5000步用于经验收集，因此1024步运行尚不包含梯度学习；学习在完整32步采样块结束后触发，首次更新在累计5024步后执行8轮。SAC请求预算按32步采样块完成，最多超出31步，例如请求5001步实际完成5024步；20000步可整除32。PPO每次完整收集1024步后更新，请求20000步时通常实际运行20480步。
+`--steps` 是整次训练新增的环境交互次数，跨多个回合累计；每步推进完整0.1 s仿真时间，失败在步末判定。每回合在成功、碰撞或越界后结束，或在达到max_episode_steps时截断，再随机重置。训练与独立评估默认每回合最多1000步，按0.1秒步长对应100仿真秒；与整次训练的--steps累计预算分别控制。SAC默认前5000步用于经验收集，因此1024步运行尚不包含梯度学习；学习在完整32步采样块结束后触发，首次更新在累计5024步后执行8轮。SAC请求预算按32步采样块完成，最多超出31步，例如请求5001步实际完成5024步；20000步可整除32。PPO每次完整收集1024步后更新，请求20000步时通常实际运行20480步。
 
 终端在启动时输出算法、设备、种子、任务标识和预算，在累计环境步数每到1000的倍数时输出进度与指标，结束或中断时补充最后状态。统计使用最近最多100个已结束训练回合：
 
@@ -195,7 +195,8 @@ parking-rl train --algorithm sac --config config/default.json --steps 300000 --s
 | `elapsed` / `ETA` / `speed` | 现实耗时、预计剩余现实时间、每秒环境步数 |
 | `episodes` / `recent_episodes` | 本次完整回合数、用于近期统计的回合数 |
 | `return_mean` | 近期平均回合累计奖励 |
-| `success` / `collision` / `out_of_bounds` | 按终止原因计算的近期比例，越界合并场景越界和驶出行驶区 |
+| `success` / `collision` / `out_of_bounds` | 按回合结果计算的近期比例，越界合并场景越界和驶出行驶区 |
+| `step_limit` | 达到单回合步数上限的截断比例，与成功/碰撞/越界分开统计 |
 | `duration_mean` | 平均每回合仿真时长，单位s |
 | `position_error_mean` / `heading_error_mean` | 平均终端后轴位置误差m、航向误差deg |
 
@@ -206,7 +207,7 @@ parking-rl train --algorithm sac --config config/default.json --steps 300000 --s
 从当前任务的检查点继续训练，输出到新目录：
 
 ```powershell
-parking-rl train --algorithm sac --steps 20000 --seed 0 --device cuda --resume output/runs/sac-feasible-pilot-001/model.zip --output output/runs/sac-feasible-resumed-001
+parking-rl train --algorithm sac --steps 20000 --seed 0 --device cuda --resume output/runs/sac-stepcap-pilot-001/model.zip --output output/runs/sac-stepcap-resumed-001
 ```
 
 检查点 `.state.json` 保存任务标识、文件/策略指纹、步数与配置。恢复核对算法、任务、配置与文件哈希；恢复权重、优化器和累计步数，不恢复经验回放及完整随机数流。SAC按来源运行保存的 `learning_starts` 重新积累经验，默认再收集5000步。训练预算耗尽但回合未结束时，manifest保存 `unfinished_episode`，不将其计作失败；恢复仍开始新场景，不续接旧场景状态或仿真时钟。
@@ -214,27 +215,27 @@ parking-rl train --algorithm sac --steps 20000 --seed 0 --device cuda --resume o
 训练完成后，手动独立评估默认使用模型旁的 `config.json`，对相同混合分布按种子20000+i生成100个固定初值，两算法共用该集合：
 
 ```powershell
-parking-rl evaluate --algorithm sac --model output/runs/sac-feasible-pilot-001/model.zip --episodes 100 --output output/evaluation/sac-feasible-pilot-001
-parking-rl evaluate --algorithm ppo --model output/runs/ppo-feasible-pilot-001/model.zip --episodes 100 --output output/evaluation/ppo-feasible-pilot-001
+parking-rl evaluate --algorithm sac --model output/runs/sac-stepcap-pilot-001/model.zip --episodes 100 --output output/evaluation/sac-stepcap-pilot-001
+parking-rl evaluate --algorithm ppo --model output/runs/ppo-stepcap-pilot-001/model.zip --episodes 100 --output output/evaluation/ppo-stepcap-pilot-001
 ```
 
 评估使用确定性动作，保存模型身份、有效配置、明确初值、逐步轨迹CSV、逐回合JSON、汇总与第一回合图像。目录已存在时拒绝运行，包括空目录。显式配置与来源不同时，须加 `--allow-config-change`，结果会标记配置偏差。
 
-当前任务标识为 `vertical-feasible-v4`。本次改变了归一化动作到物理输入的映射；旧vertical-fixedstep-v3及更早的vertical-unlimited-v2、30秒和分阶段任务不再直接恢复或进入当前评估；旧文件保留，请使用当前配置新建训练。当前任务的检查点仍可正常恢复，新产物不生成验证分数字段。评估被Ctrl+C中断时，manifest记录interrupted和未完成回合，episodes.json仅保存完整回合，不生成误导性的最终成功率汇总。
+当前任务标识为 `vertical-stepcap-v5`。本次恢复单回合步数截断并正确区分真实终止与截断；旧vertical-feasible-v4、vertical-fixedstep-v3及更早的vertical-unlimited-v2、30秒和分阶段任务不再直接恢复或进入当前评估；旧文件保留，请使用当前配置新建训练。当前任务的检查点仍可正常恢复，新产物不生成验证分数字段。评估被Ctrl+C中断时，manifest记录interrupted和未完成回合，episodes.json仅保存完整回合，不生成误导性的最终成功率汇总。
 
 ### 5.3 训练可视化与速度
 
 在训练命令中添加 `--render` 即可显示车辆、邻车、道路、目标、后轴轨迹、仿真时间、输入、状态及奖励。关闭窗口或按q只关闭展示，训练继续。新源码在下一次启动时加载，正在运行的进程使用已加载版本。
 
-本次放宽成功阈值仅改变新默认配置，不会修改运行中的环境或模型旁的config.json。旧模型恢复仍沿用其配置快照，单纯恢复不会自动使用新阈值；恢复显式提供不同配置仍会被拒绝。使用新默认成功标准可在项目根目录新建训练：
+当前默认成功阈值为航向10°、前轮0.15rad；新增max_episode_steps=1000，达到上限返回truncated=True、reason=step_limit，之后重新采样。它不追加碰撞的-100惩罚，时间代价照常累计。真实成功/碰撞/越界返回terminated=True，同一步优先于截断。此次任务升为v5，旧v4不能直接续训或进入当前评估，旧产物不修改；已运行进程继续使用原代码。使用当前配置可在项目根目录新建训练：
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cuda --render --output output/runs/sac-feasible-relaxed-001
+parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cuda --render --output output/runs/sac-stepcap-001
 ```
 
 仿真统一采用 `control_dt=0.1` 秒：每次选择一个新动作，执行一次0.1秒RK4更新，在步末检查完整车身碰撞/越界，计算奖励并生成下一份观测；不再细分0.01秒，也没有独立integration_dt参数。每个动作对应一条交互经验，包括发生失败的动作。
 
-仿真以reset为零点，`sim_time = control_steps × control_dt`。第1、2、10次更新后分别为0.1、0.2、1.0秒；不读取现实时间，也不等待现实0.1秒。终端elapsed和ETA仍表示现实耗时。初始reset产生t=0的观测，再选择第一个动作。SAC开始学习后，使用固定权重的Actor连续采集32步，再从整个回放池随机抽样、集中训练8轮，每轮128条；收集期间仍按当前观测随机生成动作。更新不等待回合结束，也不重置场景。
+仿真以reset为零点，`sim_time = control_steps × control_dt`。第1、2、10次更新后分别为0.1、0.2、1.0秒；不读取现实时间，也不等待现实0.1秒。终端elapsed和ETA仍表示现实耗时。初始reset产生t=0的观测，再选择第一个动作。SAC开始学习后，使用固定权重的Actor连续采集32步，再从整个回放池随机抽样、集中训练8轮，每轮128条；收集期间仍按当前观测随机生成动作。更新不等待回合结束；更新本身不重置场景，成功、失败或步数截断仍会触发回合重置。
 
 六维数值状态依次为：
 
@@ -244,7 +245,7 @@ parking-rl train --algorithm sac --config config/default.json --steps 300000 --s
 | 当前前轮转角δ | δ/0.6 | 单位rad，表示当前轮子偏转角，不是车身航向；0.3对应0.5 |
 | 上次实际加速度 | a_prev/1.0 | 上个控制周期经过边界限制后真正执行的输入；不是策略原始输出 |
 | 上次实际转角速度 | omega_prev/0.5 | 单位rad/s，表示上个周期前轮转角的变化速度，不是车身旋转速度 |
-| 已用回合时间t | t/(t+30) | t=0时为0、t=30秒时为0.5；30仅为尺度，没有回合时限 |
+| 已用回合时间t | t/(t+30) | t=0时为0、t=30秒时为0.5；30仅为归一化尺度，回合上限由max_episode_steps控制 |
 | 连续成功保持计数 | hold_count/5 | 全部入库条件连续满足的控制步数；1步为0.2，5步为1并成功；中间不满足则归零 |
 
 初始车速、转角、历史输入与保持计数均为0。位置x、y及车身航向主要由灰度图表达，没有另外加入这6维数值状态。
@@ -346,7 +347,7 @@ parking-rl-control/
 |---|---|---|
 | [src/parking_rl/__init__.py](src/parking_rl/__init__.py) | 包初始化 | 当前只有包说明，没有仿真逻辑或可调参数 |
 | [src/parking_rl/__main__.py](src/parking_rl/__main__.py) | `main()` | 解析三类子命令，加载配置，分派环境检查、训练和评估；添加命令行选项时修改这里 |
-| [src/parking_rl/config.py](src/parking_rl/config.py) | `EnvConfig`、`load_config()` | 定义25个环境配置字段、默认值和合法性检查，读取 JSON；增加配置字段时同步修改默认 JSON 和参数手册 |
+| [src/parking_rl/config.py](src/parking_rl/config.py) | `EnvConfig`、`load_config()` | 定义26个环境配置字段、默认值和合法性检查，读取 JSON；增加配置字段时同步修改默认 JSON 和参数手册 |
 | [src/parking_rl/dynamics.py](src/parking_rl/dynamics.py) | `integrate()`、`physical_action()` | RK4积分五状态运动学；将两维归一化动作映射为实际加速度和转角速度，并限制速度、转角的下一周期范围 |
 | [src/parking_rl/geometry.py](src/parking_rl/geometry.py) | `Scene.vertical()`、`footprint()`、`assess_state()` | 创建道路、车位和邻车多边形；以后轴为参考计算完整车身，判断碰撞、场景越界和驶出行驶区；修改场景布局时从这里入手 |
 | [src/parking_rl/env.py](src/parking_rl/env.py) | `ParkingEnv` | 组织 `reset/step/render/close`，采样初值，生成混合观测，执行步末几何检查，计算奖励和入库/失败终止；修改奖励、混合初值和终止逻辑时查看这里 |
@@ -355,7 +356,8 @@ parking-rl-control/
 | [src/parking_rl/evaluation.py](src/parking_rl/evaluation.py) | `make_initial_states()`、`evaluate_model()` | 生成固定种子的评估初值，以确定性动作独立评估，汇总成功率、误差、约束和推理耗时；当前同时保存逐回合结果、轨迹和首例图像 |
 | [src/parking_rl/provenance.py](src/parking_rl/provenance.py) | `file_sha256()`、`policy_sha256()`、`save_checkpoint()` | 计算文件/策略指纹，先写临时文件再替换模型及状态文件，记录配置、任务标识和累计步数，支撑恢复与结果追溯；通常无需在调参时修改 |
 | [tests/test_dynamics_geometry.py](tests/test_dynamics_geometry.py) | 运动学与几何测试 | 核对解析运动、倒车转向、动作限制、后轴参考、整车越界、交叉碰撞、非凸道路和配置拒绝 |
-| [tests/test_env.py](tests/test_env.py) | 环境行为测试 | 核对随机种子、观测、同步时钟、步末失败判定、成功保持、放宽角度及真实车位与理想细框的区别、无时限时钟、递增时间代价及非法状态/动作 |
+| [tests/test_env.py](tests/test_env.py) | 环境行为测试 | 核对随机种子、观测、同步时钟、步末失败判定、成功保持、放宽角度及真实车位与理想细框的区别、仿真时钟、递增时间代价及非法状态/动作 |
+| [tests/test_episode_limits.py](tests/test_episode_limits.py) | 单回合截断与学习语义测试 | 核对1000步边界、真实终止优先级、奖励、自举回放末状态、评估有界及训练跨回合持续采样 |
 | [tests/test_sac_schedule.py](tests/test_sac_schedule.py) | SAC真实采样与学习调度 | 使用正式超参数核对32步内权重保持、随后8轮更新、5000步暖启动及预算按采样块完成；图像缩小仅用于降低自动测试成本 |
 | [tests/test_training.py](tests/test_training.py) | 训练与评估集成测试 | 核对两算法CPU/CUDA训练后的权重与CPU推理恢复、终端统计窗口和恢复进度、输出目录保护、评估身份/配置、模型指纹、任务兼容性、混合初值、周期保存和不阻塞训练；短学习只验证程序链路 |
 
@@ -387,7 +389,7 @@ parking-rl-control/
 
 ## 8. 仿真与训练展示约定
 
-仿真时间由同步环境步推进，不依赖真实等待或多个线程。默认统一步长为0.1 s，每次决策执行一次RK4更新和一次步末几何检查，无回合期限。时间代价按 `-∫min(1.0, 0.1+0.01t)dt` 计算，惩罚强度在90秒达到上限后保持，累计惩罚继续增加；时间归一化尺度30秒不终止回合。
+仿真时间由同步环境步推进，不依赖真实等待或多个线程。默认统一步长为0.1 s，每次决策执行一次RK4更新和一次步末几何检查，每回合默认最多1000步。时间代价按 `-∫min(1.0, 0.1+0.01t)dt` 计算，惩罚强度在90秒达到上限后保持，累计惩罚继续增加；时间归一化尺度30秒不终止回合；默认第1000步才触发步数截断。
 
 训练画面展示车辆、目标、邻车、道路边界、后轴轨迹、仿真时间、速度、转角和当前奖励。训练统计与独立评估分别标识。策略需要的灰度观测按控制周期生成，人眼观看的窗口可以降低刷新频率。
 

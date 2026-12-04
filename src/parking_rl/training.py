@@ -85,6 +85,7 @@ class RunCallback(BaseCallback):
         print(f'TRAIN STATS | recent_episodes={count} | return_mean={mean("episode_return"):.3f}'
               f' | success={reasons["success"]/count:.1%} | collision={reasons["collision"]/count:.1%}'
               f' | out_of_bounds={out_of_bounds/count:.1%}'
+              f' | step_limit={reasons["step_limit"]/count:.1%}'
               f' | duration_mean={mean("sim_time"):.2f}s'
               f' | position_error_mean={mean("position_error_m"):.3f}m'
               f' | heading_error_mean={np.degrees(mean("heading_error_rad")):.2f}deg',flush=True)
@@ -99,7 +100,8 @@ class RunCallback(BaseCallback):
                 row={key:info.get(key) for key in ('termination_reason','sim_time','episode_return',
                                                   'position_error_m','heading_error_rad','max_state_violation',
                                                   'world_violation_m','max_speed_violation_mps','max_steering_violation_rad',
-                                                  'collision','scene_out_of_bounds','road_out_of_bounds')}
+                                                  'collision','scene_out_of_bounds','road_out_of_bounds',
+                                                  'control_steps','terminated','truncated')}
                 row['environment_steps']=self.num_timesteps
                 self.completed_episodes+=1
                 self.recent_episodes.append(row)
@@ -152,7 +154,9 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
     dirty=subprocess.run(['git','status','--porcelain'],cwd=root,capture_output=True,text=True)
     manifest={'task_id':TASK_ID,'algorithm':algorithm,'seed':seed,'requested_steps':steps,'hyperparameters':settings,
               'started_utc':datetime.now(timezone.utc).isoformat(),'git_commit':commit.stdout.strip(),
-              'source_dirty':bool(dirty.stdout.strip()),'status':'running','episode_time_limit':None,
+              'source_dirty':bool(dirty.stdout.strip()),'status':'running',
+              'episode_step_limit':config.max_episode_steps,
+              'episode_time_limit':config.max_episode_steps*config.control_dt,
               'evaluation_mode':'manual',
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
     env=ParkingEnv(config,render_mode='human' if render else None)
