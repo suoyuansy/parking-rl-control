@@ -31,7 +31,7 @@
 
 绿色大框是成功判定区域，内部细框是理想车身参考，均不参与测距或碰撞；深色实体为邻车，蓝色半透明矩形为受控车，车身下方的红色后轴轨迹仍可看见。车位内的绿色线段标记长轴方向，不指定唯一车头朝向。
 
-默认 `randomize_layout=false`：目标车位和邻车跨回合不平移、不旋转、不偏移，回合内保持静止。每回合重新采样小车的位置与朝向，覆盖车位两端附近、左右侧方和更广的全场景位置；前轮转角与速度初始为0。小车沿用现有矩形外形、尺寸和五状态运动学。随机布局参数仅保留为可选扩展，默认不启用。
+默认 `randomize_layout=false`：目标车位和邻车跨回合不平移、不旋转、不偏移，回合内保持静止。每回合重新采样小车的位置与朝向，候选分布改为近处60%、侧方40%，不再从整个场景任意位置和任意朝向出发。近处中心横向偏移±0.25 m、纵向距车位中心1—3.5 m，覆盖车位两端，正反朝向各半并加±10°扰动；侧方中心左右偏移3.8—5.2 m，纵向位于两端3.8—4.8 m，朝向沿横向并加±15°扰动。前轮转角与速度初始为0。小车沿用现有矩形外形、尺寸和五状态运动学。随机布局参数仅保留为可选扩展，默认不启用。
 
 ![固定居中布局下的不同小车起点](docs/assets/static-layouts.png)
 
@@ -158,12 +158,14 @@ parking-rl --help
 **第6步：启动带窗口的训练。**
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/sac-center8-seed0-001
+parking-rl train --algorithm sac --config config/default.json --steps 2000000 --seed 0 --device cpu --render --output output/runs/sac-center8-restricted-2m-seed0-001
 ```
 
-该命令从头训练当前数值策略。目录必须尚不存在，重复运行时修改编号。小型MLP可用CPU，若需要GPU将 `--device cpu` 改为 `--device cuda`；以本机实测吞吐决定设备，GPU不一定更快。预算300000只是初次正式实验的起点，不保证收敛。
+该命令从头训练当前数值策略。目录必须尚不存在，重复运行时修改编号。小型MLP可用CPU，若需要GPU将 `--device cpu` 改为 `--device cuda`；以本机实测吞吐决定设备，GPU不一定更快。本轮预算由30万提高至200万步，约为原来的6.67倍，不保证收敛。
 
 以后打开项目，执行 `conda activate parking-rl` 即可使用命令。启动入口是 `parking-rl`，不直接运行 `src/parking_rl/__main__.py`。若找不到命令，核对解释器并执行 `pip install -e ".[test]"`。
+
+默认整次训练预算现为200万环境交互步，单回合仍最多10000步。SAC与PPO分别运行，命令均带可视化窗口。
 
 ### 5.2 学习策略与训练节奏
 
@@ -180,17 +182,27 @@ parking-rl train --algorithm sac --config config/default.json --steps 300000 --s
 SAC的8次更新不是遍历整个回放池8遍；PPO的10个epoch是对当前1024条数据做10遍训练。策略按观测逐步选动作，采集块内权重不变，更新不重置回合。首次SAC更新发生在完成5024步后。`--steps` 为整次训练新增交互预算，跨回合累计；SAC按32步块完成，最多多31步，PPO按1024步rollout完成，最多多1023步。
 
 ```powershell
-parking-rl train --algorithm ppo --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/ppo-center8-seed0-001
+parking-rl train --algorithm ppo --config config/default.json --steps 2000000 --seed 0 --device cpu --render --output output/runs/ppo-center8-restricted-2m-seed0-001
 ```
 
 每1000步输出进度、现实耗时、速度及最近最多100个完整回合的指标（含平均换向次数）；每10000步保存检查点和latest。回合成功、碰撞、越界或截断后，在固定布局上重新采样小车初值。全局预算耗尽时仍未结束的回合单独记入manifest，不算完整回合或失败。训练中及训练结束后均不自动评估。
+
+参考项目的预算来源如下，均为作者文档或代码设置，未独立核验其实际训练消耗：
+
+- Fan-Treasure/Auto-Parking的[README](https://github.com/Fan-Treasure/Auto-Parking/blob/95ec14e79830af12fae6ba534be42ae4226a3c89/Auto-Parking/README_cn.md)说明常规DQN任务200万步、随机起点任务500万步；其[主训练脚本](https://github.com/Fan-Treasure/Auto-Parking/blob/95ec14e79830af12fae6ba534be42ae4226a3c89/Auto-Parking/RL_parking/train.py)默认200万步，[独立PPO脚本](https://github.com/Fan-Treasure/Auto-Parking/blob/95ec14e79830af12fae6ba534be42ae4226a3c89/Auto-Parking/RL_parking/ppo_agent.py)默认500万步。
+- 同仓库的[SAC+HER脚本](https://github.com/Fan-Treasure/Auto-Parking/blob/95ec14e79830af12fae6ba534be42ae4226a3c89/Auto-Parking/RL_parking/sac_her_agent.py)为10万步，使用不同的highway-env环境。
+- gdjunnan/Automatic-Parking-by-Reinforcement-Learning-PPO的[main.m](https://github.com/gdjunnan/Automatic-Parking-by-Reinforcement-Learning-PPO/blob/280b090ff49429d017302fa1e353ceb54f0a8a5f/step3强化学习下自动泊车项目/main.m)最多1000回合、每回合200步，即交互上限20万步；[随附MLX示例](https://github.com/gdjunnan/Automatic-Parking-by-Reinforcement-Learning-PPO/blob/280b090ff49429d017302fa1e353ceb54f0a8a5f/step3强化学习下自动泊车项目/TrainAutomaticParkingValetExample.mlx)另一配置为10000回合、每回合200步，即最多200万步，并可按平均奖励提前停止。
+
+这些任务的控制方式、成功条件和回合长度不同，不能直接按“轮数”比较效率。
+
+本项目使用`--steps`规定整次交互预算，回合数不固定。200万步下，SAC大约执行(2000000−5000)/32×8≈49.9万次梯度更新；PPO约1954个rollout、每个10个epoch，即19540个rollout内epoch。PPO每个epoch含多个小批次更新，这些都不是泊车回合数。
 
 ### 5.3 恢复与固定场景评估
 
 只恢复当前 `centered-lidar8-parking-v9` 模型，使用新输出目录：
 
 ```powershell
-parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume output/runs/sac-center8-seed0-001/model.zip --output output/runs/sac-center8-resumed-001
+parking-rl train --algorithm sac --steps 2000000 --device cpu --render --resume output/runs/sac-center8-restricted-2m-seed0-001/model.zip --output output/runs/sac-center8-restricted-resumed-001
 ```
 
 恢复权重、优化器和累计步数，沿用来源配置；不恢复经验回放、完整随机数流或未完成场景。SAC重新预热来源配置中的5000步。本版任务升为v9，观测改为17维且重定义中心误差、朝向和奖励；旧v8及更早检查点不能直接续训或进入当前评估。旧模型和日志保留，请从当前default.json新建训练。
@@ -198,8 +210,8 @@ parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume o
 独立评估使用确定性动作，默认按种子20000+i生成固定布局上的100个小车测试初值，保存完整布局及初始状态。要比较不同模型，显式重放同一个测试集合：
 
 ```powershell
-parking-rl evaluate --algorithm sac --model output/runs/sac-center8-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-center8-seed0-001
-parking-rl evaluate --algorithm ppo --model output/runs/ppo-center8-seed0-001/model.zip --scenarios output/evaluation/sac-center8-seed0-001/scenarios.json --output output/evaluation/ppo-center8-seed0-001
+parking-rl evaluate --algorithm sac --model output/runs/sac-center8-restricted-2m-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-center8-restricted-2m-seed0-001
+parking-rl evaluate --algorithm ppo --model output/runs/ppo-center8-restricted-2m-seed0-001/model.zip --scenarios output/evaluation/sac-center8-restricted-2m-seed0-001/scenarios.json --output output/evaluation/ppo-center8-restricted-2m-seed0-001
 ```
 
 `--scenarios` 优先使用文件内全部案例，此时 `--episodes` 不参与选例。结果包含 `scenarios.json`、初值、逐步轨迹（含8束距离）、逐回合结果、汇总和首例图像。保存的场景还可通过Python接口 `reset(options={'scenario':case})` 重放；仅传 `state` 则使用居中基准场景。
@@ -213,7 +225,7 @@ parking-rl evaluate --algorithm ppo --model output/runs/ppo-center8-seed0-001/mo
 ```powershell
 Copy-Item -LiteralPath config/default.json -Destination config/experiment.json
 parking-rl check-env --config config/experiment.json
-parking-rl train --algorithm sac --config config/experiment.json --steps 300000 --device cpu --render --output output/runs/sac-experiment-001
+parking-rl train --algorithm sac --config config/experiment.json --steps 2000000 --device cpu --render --output output/runs/sac-experiment-001
 ```
 
 先编辑复制的JSON再运行。几何、测距、时间、成功阈值在配置中调整；学习率、网络层数、SAC采样更新比和PPO rollout参数在 `training.py::_settings()` 调整。完整含义与调参顺序见[参数手册](docs/PARAMETERS.md)。

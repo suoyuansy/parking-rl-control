@@ -1,5 +1,6 @@
 """Independent, deterministic policy evaluation."""
 from collections import Counter
+from copy import deepcopy
 from dataclasses import replace
 import csv
 from datetime import datetime, timezone
@@ -10,7 +11,7 @@ import numpy as np
 from PIL import Image
 from .env import ParkingEnv
 from .provenance import policy_sha256
-from .config import TASK_ID, LIDAR_RAYS, OBSERVATION_SCHEMA
+from .config import TASK_ID, LIDAR_RAYS, OBSERVATION_SCHEMA, START_SAMPLING
 from .rewards import REWARD_TERMS
 
 
@@ -57,6 +58,8 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     (output/'initial_states.json').write_text(json.dumps(states,indent=2),encoding='utf-8')
     provenance={'task_id':TASK_ID,'kind':'deterministic_evaluation','created_utc':datetime.now(timezone.utc).isoformat(),
                 'observation_schema':OBSERVATION_SCHEMA,
+                'initial_state_sampling':({'name':'explicit_states'} if initial_states is not None else
+                                          {'name':'replayed_scenarios'} if scenarios is not None else deepcopy(START_SAMPLING)),
                 'algorithm_class':type(model).__name__,'policy_sha256':policy_sha256(model),
                 'model_environment_steps':model.num_timesteps,'effective_config':config.to_dict(),
                 'model_reference':model_reference or {'kind':'in_memory_model'},

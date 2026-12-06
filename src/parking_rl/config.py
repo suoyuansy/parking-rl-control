@@ -7,6 +7,13 @@ from pathlib import Path
 TASK_ID = 'centered-lidar8-parking-v9'
 LIDAR_RAYS = 8
 OBSERVATION_SCHEMA = 'relative-center-axis-8+lidar-8+last-motion-direction'
+DEFAULT_TRAINING_STEPS = 2_000_000
+# Source-level reset parameters; copied into manifests separately from EnvConfig.
+START_SAMPLING = {
+    'name':'restricted-near-side-v1','near_probability':.6,
+    'near_lateral':.25,'near_distance':[1.,3.5],'near_heading_max':math.pi/18,
+    'side_lateral':[3.8,5.2],'side_distance':[3.8,4.8],'side_heading_max':math.pi/12,
+}
 
 
 @dataclass(frozen=True)

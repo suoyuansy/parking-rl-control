@@ -18,7 +18,7 @@ def test_default_initial_states_vary_on_one_fixed_centered_layout():
             assert info['termination_reason'] is None and 'stage' not in info
             regions.add(info['start_region'])
             layouts.add(info['layout_id'])
-        assert regions=={'near','side','global'}
+        assert regions=={'near','side'}
         assert len(layouts)==1
         np.testing.assert_allclose(env.scene.target.centroid.coords[0],[0,0],atol=1e-12)
         assert env.scene.target.bounds[1]>env.scene.world.bounds[1]

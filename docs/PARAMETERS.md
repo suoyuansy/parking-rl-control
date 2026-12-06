@@ -1,6 +1,6 @@
 # 参数与配置手册
 
-更新日期：2026-12-06。当前任务：`centered-lidar8-parking-v9`。默认横轴20 m、纵轴15 m。本文对应当前源码，不用于旧图像模型。
+更新日期：2026-12-07。当前任务：`centered-lidar8-parking-v9`。默认横轴20 m、纵轴15 m。本文对应当前源码，不用于旧图像模型。
 
 ## 1. 配置来源与生效方式
 
@@ -11,7 +11,7 @@
 ```powershell
 Copy-Item -LiteralPath config/default.json -Destination config/experiment.json
 parking-rl check-env --config config/experiment.json
-parking-rl train --algorithm sac --config config/experiment.json --steps 300000 --device cpu --render --output output/runs/sac-experiment-001
+parking-rl train --algorithm sac --config config/experiment.json --steps 2000000 --device cpu --render --output output/runs/sac-experiment-001
 ```
 
 先在VS Code修改副本，再运行。源码参数或配置仅影响下一次启动，已运行进程不自动更新。每次实验使用新的输出目录。v9改为17维观测、中心目标和正反平行停车，奖励定义同时更新；旧v8及更早模型不直接恢复，请新建训练。
@@ -77,7 +77,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | `--config` | 全部 | 环境JSON，未指定时按上节优先级 |
 | `--algorithm sac/ppo` | train、evaluate | 必填，选择算法并核对模型类型 |
 | `--output` | train、evaluate | 必填，尚不存在的新目录 |
-| `--steps` | train | 300000，本次新增环境交互预算，跨回合累计 |
+| `--steps` | train | 2000000，本次新增环境交互预算，跨回合累计 |
 | `--seed` | train | 0，训练随机种子 |
 | `--device` | train | auto；可显式cpu/cuda，当前小型MLP建议先测cpu |
 | `--render` | train | 开启现场窗口，未指定则不绘制 |
@@ -91,15 +91,14 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 
 ## 4. 初值与观测协议
 
-默认车位和邻车固定在世界中央。初值分支位于`env.py::_sample()`，先采样车身中心，再根据实际朝向换算后轴：
+默认车位和邻车固定在世界中央。初值由`env.py::_sample()`生成，范围集中定义在`config.py::START_SAMPLING`；先采样车身中心，再根据实际朝向换算后轴。采样器常量不属于43个EnvConfig字段，但会完整写入训练manifest：
 
 | 分支 | 候选概率 | 位置与朝向 |
 |---|---:|---|
-| near | 30% | 车位横向±0.4 m，纵向两端±[1,4] m；正反朝向各半，加±15° |
-| side | 30% | 左右偏移±[3,6] m，纵向[-5,5] m；横向行驶朝向加±30° |
-| global | 40% | 世界包围盒内均匀中心位置，朝向[-pi,pi]均匀 |
+| near | 60% | 车位横向±0.25 m，纵向两端±[1,3.5] m；正反朝向各半，加±10° |
+| side | 40% | 左右偏移±[3.8,5.2] m，纵向两端±[3.8,4.8] m；横向行驶朝向加±15° |
 
-整车碰撞、越界和已经满足成功位姿的随机候选被拒绝；接受比例因此会变。初始V/delta=0，不保证所有合法状态均可达。显式state和scenario允许指定成功状态，便于诊断。仅state使用当前居中配置，scenario重放完整几何。
+不再使用全场景global分支。START_SAMPLING中near_probability控制近处比例，near_lateral/near_distance/near_heading_max分别控制近处横向、纵向和角度；side_lateral/side_distance/side_heading_max控制侧方范围，角度常量使用弧度。整车碰撞、越界和已经满足成功位姿的随机候选被拒绝；接受比例因此会变。初始V/delta=0，不保证所有合法状态均可达。显式state和scenario允许指定成功状态，便于诊断。仅state使用当前居中配置，scenario重放完整几何。
 
 17维观测为：目标中心相对自车中心的位置2项，平行方向双角sin/cos，当前V/delta，时间/保持计数，8束距离，最近有效行驶方向。索引0—5及16在[-1,1]，6—15在[0,1]；float32。射线0朝车头，逆时针间隔45°，距离除以5 m，无命中为1。航向特征sin(2alpha)/cos(2alpha)使正反停车等价；目标向量仍在实际车体坐标系中。
 
@@ -186,7 +185,7 @@ stats中的return_mean是窗口内完整回合累计奖励均值，success/colli
 
 ## 8. 调参顺序与效率
 
-1. 先固定场景配置、测试场景文件和训练种子，完成至少一次真实学习评估。300000步可作为起点，但不保证足够。
+1. 先固定场景配置、测试场景文件和训练种子，完成至少一次真实学习评估。本轮默认2000000步；以独立成功率和失败轨迹判断是否继续，不把步数当作效果保证。
 2. 看碰撞/越界、超限、终点姿态及成功样本，而不只看return。若多数预算耗在10000步的慢行回合，依据失败轨迹决定是否缩短上限或重设时间成本。
 3. 调整预算或奖励时一次改变一类因素；比较同一scenarios.json，保留至少种子0/1/2的结果。
 4. 学习更新不足时再对照train_freq/gradient_steps；提高gradient_steps会增加计算量并改变经验复用率，不能只把它当显示速度参数。

@@ -4,7 +4,7 @@ from gymnasium import spaces
 import math
 import time
 import numpy as np
-from .config import EnvConfig, LIDAR_RAYS
+from .config import EnvConfig, LIDAR_RAYS, START_SAMPLING
 from .dynamics import integrate, physical_action
 from .geometry import Scene, footprint, assess_state, body_center, parking_errors
 from .rendering import display_frame
@@ -42,24 +42,20 @@ class ParkingEnv(gym.Env):
         theta=goal[2]
         forward=np.array([math.cos(theta),math.sin(theta)])
         right=np.array([math.sin(theta),-math.cos(theta)])
+        limits=START_SAMPLING
         region=rng.random()
-        if region<.3:
-            lateral=rng.uniform(-.4,.4)
-            along=rng.choice([-1,1])*rng.uniform(1.,4.)
-            heading=theta+rng.choice([0.,math.pi])+rng.uniform(-math.pi/12,math.pi/12)
+        if region<limits['near_probability']:
+            lateral=rng.uniform(-limits['near_lateral'],limits['near_lateral'])
+            along=rng.choice([-1,1])*rng.uniform(*limits['near_distance'])
+            heading=theta+rng.choice([0.,math.pi])+rng.uniform(-limits['near_heading_max'],limits['near_heading_max'])
             self.start_region='near'
-        elif region<.6:
-            side=rng.choice([-1,1])
-            lateral,along=side*rng.uniform(3.,6.),rng.uniform(-5.,5.)
-            heading=theta-side*math.pi/2+rng.uniform(-math.pi/6,math.pi/6)
-            self.start_region='side'
         else:
-            xmin,ymin,xmax,ymax=self.scene.world.bounds
-            center=rng.uniform([xmin,ymin],[xmax,ymax])
-            heading=rng.uniform(-math.pi,math.pi)
-            self.start_region='global'
-        if self.start_region!='global':
-            center=center+lateral*right+along*forward
+            side=rng.choice([-1,1])
+            lateral=side*rng.uniform(*limits['side_lateral'])
+            along=rng.choice([-1,1])*rng.uniform(*limits['side_distance'])
+            heading=theta-side*math.pi/2+rng.uniform(-limits['side_heading_max'],limits['side_heading_max'])
+            self.start_region='side'
+        center=center+lateral*right+along*forward
         offset=(self.config.front-self.config.rear)/2
         rear=center-offset*np.array([math.cos(heading),math.sin(heading)])
         return np.r_[rear,heading,0.,0.]

@@ -136,7 +136,7 @@ def test_new_scan_rewards_use_the_post_motion_measurement():
     assert set(info['reward_terms'])=={'shaping','pose','parking_speed','boundary','near_obstacle','time','direction_change','terminal'}
 
 
-def test_wider_start_sampling_covers_world_and_both_sides_without_invalid_spawns():
+def test_restricted_start_sampling_covers_both_ends_and_sides_without_invalid_spawns():
     env=centered_env()
     centers,headings,regions=[],[],set()
     layouts=set()
@@ -154,7 +154,7 @@ def test_wider_start_sampling_covers_world_and_both_sides_without_invalid_spawns
     centers=np.asarray(centers)
     assert centers[:,0].min()<-5 and centers[:,0].max()>5
     assert centers[:,1].min()<-4 and centers[:,1].max()>4
-    assert {'near','side','global'}==regions and len(layouts)==1
+    assert {'near','side'}==regions and len(layouts)==1
     assert sum(math.cos(t)<0 for t in headings)>50
 
 

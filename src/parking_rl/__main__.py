@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from .config import TASK_ID, load_config
+from .config import TASK_ID, DEFAULT_TRAINING_STEPS, load_config
 from .env import ParkingEnv
 
 
@@ -15,7 +15,7 @@ def main():
     train=sub.choices['train']
     train.add_argument('--algorithm',choices=['sac','ppo'],required=True)
     train.add_argument('--output',type=Path,required=True)
-    train.add_argument('--steps',type=int,default=300000)
+    train.add_argument('--steps',type=int,default=DEFAULT_TRAINING_STEPS)
     train.add_argument('--seed',type=int,default=0)
     train.add_argument('--render',action='store_true')
     train.add_argument('--device',default='auto')
