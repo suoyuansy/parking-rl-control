@@ -3,6 +3,7 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from .geometry import footprint
+from .config import LIDAR_RAYS
 from .sensors import scan_lidar
 
 EGO_FILL_ALPHA = 90  # 0: transparent, 255: opaque; keep the outline solid.
@@ -56,9 +57,9 @@ def display_frame(state,scene,config,info,trajectory):
     draw.line(nose,fill='white',width=3)
     draw.ellipse((origin[0]-4,origin[1]-4,origin[0]+4,origin[1]+4),fill=(250,229,90))
     goal=scene.goal_state
-    gp=point(*goal[:2])
-    hp=point(goal[0]+math.cos(goal[2]),goal[1]+math.sin(goal[2]))
-    draw.line([gp,hp],fill=(50,120,70),width=3)
+    center=np.asarray(scene.target.centroid.coords[0])
+    axis=np.array([math.cos(goal[2]),math.sin(goal[2])])
+    draw.line([point(*(center-axis)),point(*(center+axis))],fill=(50,120,70),width=3)
     # Keep all sensor primitives inside the map viewport.
     draw.rectangle((0,map_height,size,map_height+140),fill='white')
     font=ImageFont.load_default(size=17)
@@ -66,8 +67,8 @@ def display_frame(state,scene,config,info,trajectory):
     lines=[
         f"{info.get('mode','check')} | episode={info.get('episode_id',0)} | steps={info.get('control_steps',0)} | reason={info.get('termination_reason') or 'running'} | reversals={info.get('direction_change_count',0)}",
         f"v={state[3]:.3f} m/s | steering={state[4]:.3f} rad | a={control[0]:.3f} | omega={control[1]:.3f}",
-        f"reward={info.get('reward',0):.3f} | return={info.get('episode_return',0):.3f} | goal error={info.get('position_error_m',0):.3f} m",
-        f"18 rays / range={config.lidar_range:g} m | orange: obstacle | purple: boundary | hollow: no hit",
+        f"reward={info.get('reward',0):.3f} | return={info.get('episode_return',0):.3f} | center error={info.get('position_error_m',0):.3f} m | parallel={math.degrees(info.get('heading_error_rad',0)):.1f} deg",
+        f"{LIDAR_RAYS} rays / range={config.lidar_range:g} m | orange: obstacle | purple: boundary | hollow: no hit",
         f"layout={scene.layout_id} | dashed: sensing range | blue: ego | green: target | q: close viewer"]
     for i,line in enumerate(lines):
         draw.text((16,map_height+8+25*i),line,font=font,fill=(28,37,43))

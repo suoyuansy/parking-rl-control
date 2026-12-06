@@ -5,9 +5,10 @@ import numpy as np
 import pytest
 from parking_rl.config import EnvConfig
 from parking_rl.env import ParkingEnv
+from parking_rl.rewards import REWARD_TERMS
 
 
-def make_env(speed=0.,y=-1.6,config=None):
+def make_env(speed=0.,y=3.0,config=None):
     env=ParkingEnv(config)
     env.reset(options={'state':[0,y,math.pi/2,speed,0]})
     return env
@@ -43,8 +44,8 @@ def test_first_start_is_free_and_reset_clears_direction_memory(sign):
     env=make_env()
     _,_,_,_,info=env.step([sign,0])
     assert not info['direction_changed'] and info['direction_change_count']==0
-    obs,_=env.reset(options={'state':[0,-1.6,math.pi/2,0,0]})
-    assert obs.shape==(27,) and obs[-1]==0
+    obs,_=env.reset(options={'state':[0,3.0,math.pi/2,0,0]})
+    assert obs.shape==(17,) and obs[-1]==0
 
 
 def test_speed_deadband_ignores_tiny_crossings_but_keeps_the_last_direction():
@@ -64,16 +65,16 @@ def test_same_direction_acceleration_and_steering_changes_are_not_penalized():
         _,_,_,_,info=env.step(action)
         assert env.vehicle_state[3]>.02
         assert info['reward_terms']['direction_change']==0.
-        assert set(info['reward_terms'])=={'shaping','time','terminal','direction_change'}
+        assert set(info['reward_terms'])==set(REWARD_TERMS)
 
 
 def test_direction_history_is_observable_for_the_same_stopped_physical_state():
-    forward=make_env(.1,y=-1.605)
-    reverse=make_env(-.1,y=-1.595)
+    forward=make_env(.1,y=2.995)
+    reverse=make_env(-.1,y=3.005)
     a,*_=forward.step([-1,0])
     b,*_=reverse.step([1,0])
-    np.testing.assert_allclose(a[:26],b[:26],atol=1e-6)
-    assert a[26]==1 and b[26]==-1
+    np.testing.assert_allclose(a[:16],b[:16],atol=1e-6)
+    assert a[16]==1 and b[16]==-1
     assert forward.step([1,0])[4]['reward_terms']['direction_change']==0.
     assert reverse.step([1,0])[4]['reward_terms']['direction_change']==-20.
 
@@ -89,8 +90,8 @@ def test_configurable_reversal_cost_and_terminal_priority():
 
 
 def test_success_on_the_last_step_keeps_both_reversal_cost_and_success_reward():
-    env=make_env(.03,y=-6.,config=replace(EnvConfig(),max_episode_steps=1))
-    env.hold_count=4
+    env=make_env(.03,y=-1.4,config=replace(EnvConfig(),max_episode_steps=1))
+    env.hold_count=1
     _,_,terminated,truncated,info=env.step([-.6,0])
     assert terminated and not truncated and info['is_success']
     assert info['reward_terms']['terminal']==100.
@@ -107,7 +108,7 @@ def test_evaluation_records_direction_events_and_penalty_in_trajectory(tmp_path)
             return np.array([-1.,0.]),None
     output=tmp_path/'eval'
     evaluate_model(Reverse(),replace(EnvConfig(),max_episode_steps=1),output,
-                   initial_states=[[0,-1.6,math.pi/2,.03,0]])
+                   initial_states=[[0,3.0,math.pi/2,.03,0]])
     with (output/'trajectory_000.csv').open(newline='') as handle:
         rows=list(csv.DictReader(handle))
     assert rows[0]['last_motion_direction']=='1'

@@ -11,7 +11,7 @@ import torch
 from stable_baselines3 import SAC, PPO
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
-from .config import EnvConfig, TASK_ID, load_config
+from .config import EnvConfig, TASK_ID, OBSERVATION_SCHEMA, load_config
 from .env import ParkingEnv
 from .provenance import file_sha256, save_checkpoint
 
@@ -159,7 +159,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
               'source_dirty':bool(dirty.stdout.strip()),'status':'running',
               'episode_step_limit':config.max_episode_steps,
               'episode_time_limit':config.max_episode_steps*config.control_dt,
-              'evaluation_mode':'manual','policy_type':'MlpPolicy','observation_schema':'relative-goal-8+lidar-18+last-motion-direction',
+              'evaluation_mode':'manual','policy_type':'MlpPolicy','observation_schema':OBSERVATION_SCHEMA,
               'layout_sampling':'per_episode_static_randomization' if config.randomize_layout else 'configured_fixed',
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
     env=ParkingEnv(config,render_mode='human' if render else None)

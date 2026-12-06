@@ -10,6 +10,23 @@ from shapely.geometry import Polygon, Point, box, mapping, shape
 from .config import EnvConfig
 
 
+def body_center(state,config):
+    offset=(config.front-config.rear)/2
+    return np.asarray(state[:2],dtype=float)+offset*np.array([math.cos(state[2]),math.sin(state[2])])
+
+
+def parking_errors(state,scene,config):
+    """Return target-frame center offset and signed parallel-axis error."""
+    target_center=np.asarray(scene.target.centroid.coords[0])
+    dx,dy=body_center(state,config)-target_center
+    theta=scene.goal_state[2]
+    c,s=math.cos(theta),math.sin(theta)
+    offset=np.array([c*dx+s*dy,-s*dx+c*dy])
+    alpha=state[2]-theta
+    angle=.5*math.atan2(math.sin(2*alpha),math.cos(2*alpha))
+    return offset,angle
+
+
 def footprint(state, config):
     x, y, theta = state[:3]
     c, s = np.cos(theta), np.sin(theta)

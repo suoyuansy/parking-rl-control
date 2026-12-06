@@ -10,7 +10,8 @@ import numpy as np
 from PIL import Image
 from .env import ParkingEnv
 from .provenance import policy_sha256
-from .config import TASK_ID, LIDAR_RAYS
+from .config import TASK_ID, LIDAR_RAYS, OBSERVATION_SCHEMA
+from .rewards import REWARD_TERMS
 
 
 def make_scenarios(config,episodes=100,seed_base=20000):
@@ -55,6 +56,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     (output/'scenarios.json').write_text(json.dumps(cases,indent=2),encoding='utf-8')
     (output/'initial_states.json').write_text(json.dumps(states,indent=2),encoding='utf-8')
     provenance={'task_id':TASK_ID,'kind':'deterministic_evaluation','created_utc':datetime.now(timezone.utc).isoformat(),
+                'observation_schema':OBSERVATION_SCHEMA,
                 'algorithm_class':type(model).__name__,'policy_sha256':policy_sha256(model),
                 'model_environment_steps':model.num_timesteps,'effective_config':config.to_dict(),
                 'model_reference':model_reference or {'kind':'in_memory_model'},
@@ -70,7 +72,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     prediction_seconds=0.
     predictions=0
     flags=['collision','scene_out_of_bounds']
-    reward_fields=['shaping','time','direction_change','terminal']
+    reward_fields=REWARD_TERMS
     fields=['step','time','x','y','theta','v','delta','q_a','q_omega','a','omega','reward','reason',
             'world_violation_m','speed_violation_mps','steering_violation_rad',*flags,'terminated','truncated',
             'last_motion_direction','direction_changed','direction_change_count',

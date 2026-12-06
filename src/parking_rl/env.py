@@ -6,9 +6,10 @@ import time
 import numpy as np
 from .config import EnvConfig, LIDAR_RAYS
 from .dynamics import integrate, physical_action
-from .geometry import Scene, footprint, assess_state
+from .geometry import Scene, footprint, assess_state, body_center, parking_errors
 from .rendering import display_frame
 from .sensors import scan_lidar
+from .rewards import pose_cost, running_penalties
 
 
 class ParkingEnv(gym.Env):
@@ -37,24 +38,31 @@ class ParkingEnv(gym.Env):
         """Sample legal candidates in the goal frame; rejection checks the whole body."""
         rng=self.np_random
         goal=np.asarray(self.scene.goal_state)
+        center=np.asarray(self.scene.target.centroid.coords[0])
         theta=goal[2]
         forward=np.array([math.cos(theta),math.sin(theta)])
         right=np.array([math.sin(theta),-math.cos(theta)])
-        region=int(rng.integers(3))
-        if region==0:
-            lateral,along=rng.uniform(-.15,.15),rng.uniform(.6,3.6)
-            heading=theta+rng.uniform(-math.pi/36,math.pi/36)
+        region=rng.random()
+        if region<.3:
+            lateral=rng.uniform(-.4,.4)
+            along=rng.choice([-1,1])*rng.uniform(1.,4.)
+            heading=theta+rng.choice([0.,math.pi])+rng.uniform(-math.pi/12,math.pi/12)
             self.start_region='near'
-        elif region==1:
-            lateral,along=rng.uniform(-.6,.6),rng.uniform(2.,4.2)
-            heading=theta+rng.uniform(-math.pi/12,math.pi/12)
-            self.start_region='offset'
+        elif region<.6:
+            side=rng.choice([-1,1])
+            lateral,along=side*rng.uniform(3.,6.),rng.uniform(-5.,5.)
+            heading=theta-side*math.pi/2+rng.uniform(-math.pi/6,math.pi/6)
+            self.start_region='side'
         else:
-            side=1 if rng.random()<.5 else -1
-            lateral,along=side*rng.uniform(3.1,3.8),rng.uniform(4.7,5.3)
-            heading=theta-side*math.pi/2+rng.uniform(-math.pi/36,math.pi/36)
-            self.start_region='right' if side==1 else 'left'
-        return np.r_[goal[:2]+lateral*right+along*forward,heading,0.,0.]
+            xmin,ymin,xmax,ymax=self.scene.world.bounds
+            center=rng.uniform([xmin,ymin],[xmax,ymax])
+            heading=rng.uniform(-math.pi,math.pi)
+            self.start_region='global'
+        if self.start_region!='global':
+            center=center+lateral*right+along*forward
+        offset=(self.config.front-self.config.rear)/2
+        rear=center-offset*np.array([math.cos(heading),math.sin(heading)])
+        return np.r_[rear,heading,0.,0.]
 
     def scenario_snapshot(self):
         return {'scene':self.scene.to_dict(),'initial_state':self._initial_state.tolist(),
@@ -94,6 +102,12 @@ class ParkingEnv(gym.Env):
             if valid:
                 reason,geometry = assess_state(z,self.scene,self.config)
                 valid = reason is None
+            if valid and not explicit:
+                offset,angle=parking_errors(z,self.scene,self.config)
+                already_parked=(np.linalg.norm(offset)<=self.config.position_tolerance
+                                and abs(angle)<=self.config.heading_tolerance
+                                and self.scene.target.covers(footprint(z,self.config)))
+                valid=not already_parked
             if valid:
                 break
             if explicit:
@@ -121,25 +135,23 @@ class ParkingEnv(gym.Env):
         return observation,self.last_info.copy()
 
     def _errors(self):
-        z,goal = self.vehicle_state,self.scene.goal_state
-        angle = math.atan2(math.sin(z[2]-goal[2]),math.cos(z[2]-goal[2]))
-        return math.hypot(z[0]-goal[0],z[1]-goal[1]),angle
+        offset,angle=parking_errors(self.vehicle_state,self.scene,self.config)
+        return float(np.linalg.norm(offset)),angle
 
     def _motion_direction(self,speed):
         threshold=self.config.direction_deadband+1e-9
         return 1 if speed>threshold else (-1 if speed<-threshold else 0)
 
     def _potential(self):
-        distance,angle = self._errors()
-        return -(min(distance/10,2)+.5*(1-math.cos(angle)))
+        return -pose_cost(self.vehicle_state,self.scene,self.config)
 
     def _observation(self):
         c=self.config
         z=self.vehicle_state
         goal=self.scene.goal_state
-        dx,dy=np.asarray(goal[:2])-z[:2]
+        dx,dy=np.asarray(self.scene.target.centroid.coords[0])-body_center(z,c)
         ct,st=math.cos(z[2]),math.sin(z[2])
-        angle=goal[2]-z[2]
+        angle=2*(goal[2]-z[2])
         self.lidar_scan=scan_lidar(z,self.scene,c)
         values=[(ct*dx+st*dy)/c.position_scale,(-st*dx+ct*dy)/c.position_scale,
                 math.sin(angle),math.cos(angle),z[3]/(c.v_max if z[3]>=0 else abs(c.v_min)),z[4]/c.steering_max,
@@ -203,10 +215,11 @@ class ParkingEnv(gym.Env):
         self.max_speed_violation=max(self.max_speed_violation,float(max(c.v_min-v,v-c.v_max,0.)))
         self.max_steering_violation=max(self.max_steering_violation,float(max(abs(delta)-c.steering_max,0.)))
         distance,angle = self._errors()
-        within_goal = (reason is None and self.scene.target.covers(footprint(self.vehicle_state,c))
+        body=footprint(self.vehicle_state,c)
+        overlap=float(np.clip(self.scene.target.intersection(body).area/body.area,0.,1.))
+        within_goal = (reason is None and self.scene.target.covers(body)
                        and distance<=c.position_tolerance and abs(angle)<=c.heading_tolerance
-                       and abs(self.vehicle_state[3])<=c.speed_tolerance
-                       and abs(self.vehicle_state[4])<=c.steering_tolerance)
+                       and abs(self.vehicle_state[3])<=c.speed_tolerance)
         self.hold_count = self.hold_count+1 if within_goal else 0
         if reason is None and self.hold_count>=c.hold_steps:
             reason = 'success'
@@ -215,14 +228,15 @@ class ParkingEnv(gym.Env):
         if truncated:
             reason = 'step_limit'
         self._done = terminated or truncated
-        terms = {'shaping':10*(c.gamma*(0. if terminated else self._potential())-before),
+        observation = self._observation()
+        terms = {'shaping':c.shaping_weight*(c.gamma*(0. if terminated else self._potential())-before),
+                 **running_penalties(self.vehicle_state,self.scene,c,self.lidar_scan,overlap),
                  'time':self._time_penalty(start_time,self.sim_time),
                  'direction_change':-c.direction_change_penalty if self.last_direction_changed else 0.,
                  'terminal':100. if reason=='success' else (-100. if terminated else 0.)}
         reward = float(sum(terms.values()))
         self.episode_return += reward
         self.trajectory.append(self.vehicle_state[:2].copy())
-        observation=self._observation()
         self.last_info = self._info(reason,geometry,control,terms,reward)
         if self._done and self.render_mode=='human' and not self._viewer_closed:
             self._pending_terminal_frame=display_frame(self.vehicle_state,self.scene,c,self.last_info,self.trajectory)

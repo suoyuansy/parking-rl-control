@@ -4,8 +4,9 @@ import json
 import math
 from pathlib import Path
 
-TASK_ID = 'bidirectional-reversal-v8'
-LIDAR_RAYS = 18
+TASK_ID = 'centered-lidar8-parking-v9'
+LIDAR_RAYS = 8
+OBSERVATION_SCHEMA = 'relative-center-axis-8+lidar-8+last-motion-direction'
 
 
 @dataclass(frozen=True)
@@ -22,13 +23,19 @@ class EnvConfig:
     time_penalty_max: float = 1.
     direction_change_penalty: float = 20.
     direction_deadband: float = .02
+    shaping_weight: float = 10.
+    pose_penalty: float = 1.
+    parking_speed_penalty: float = 4.
+    boundary_penalty: float = 2.
+    obstacle_penalty: float = 2.
+    obstacle_clearance: float = .4
     v_min: float = -1.2
     v_max: float = 1.2
     steering_max: float = .6
     acceleration_max: float = 1.
     omega_max: float = .5
     goal_center_x: float = 0.
-    goal_center_y: float = -4.6
+    goal_center_y: float = 0.
     goal_heading: float = math.pi / 2
     scene_width: float = 20.
     scene_height: float = 15.
@@ -42,11 +49,10 @@ class EnvConfig:
     neighbor_heading_jitter: float = math.pi / 60
     lidar_range: float = 5.
     position_scale: float = 25.
-    position_tolerance: float = .15
+    position_tolerance: float = .3
     heading_tolerance: float = math.pi / 18
     speed_tolerance: float = .05
-    steering_tolerance: float = .15
-    hold_steps: int = 5
+    hold_steps: int = 2
     gamma: float = .995
 
     def __post_init__(self):
@@ -61,14 +67,15 @@ class EnvConfig:
                     'time_observation_scale','time_penalty_max',
                     'steering_max','acceleration_max','omega_max',
                     'position_tolerance','heading_tolerance','speed_tolerance',
-                    'steering_tolerance','scene_width','scene_height','target_width','target_depth',
+                    'obstacle_clearance','scene_width','scene_height','target_width','target_depth',
                     'neighbor_spacing','lidar_range','position_scale')
         if any(not math.isfinite(getattr(self, k)) or getattr(self, k) <= 0 for k in positive):
             raise ValueError('Geometric, timing and bound parameters must be finite and positive')
         if any(not math.isfinite(getattr(self,key)) or getattr(self,key)<0
                for key in ('time_penalty_initial','time_penalty_growth','layout_translation',
                            'layout_rotation','neighbor_position_jitter','neighbor_heading_jitter',
-                           'direction_change_penalty','direction_deadband')):
+                           'direction_change_penalty','direction_deadband','shaping_weight',
+                           'pose_penalty','parking_speed_penalty','boundary_penalty','obstacle_penalty')):
             raise ValueError('Cost, randomization and direction parameters must be finite and nonnegative')
         if self.time_penalty_max<self.time_penalty_initial:
             raise ValueError('Time penalty maximum must be at least its initial rate')
@@ -93,6 +100,8 @@ def load_config(path=None):
     if path is None:
         return EnvConfig()
     data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if 'steering_tolerance' in data:
+        raise ValueError('steering_tolerance has been removed; parking success uses body-center position, parallel heading and low speed')
     if 'stage' in data:
         raise ValueError('The stage field has been removed; use the current merged-task configuration')
     if 'max_time' in data:
