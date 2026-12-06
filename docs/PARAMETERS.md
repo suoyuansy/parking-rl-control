@@ -161,6 +161,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | 训练同步评估 | 无，手动调用evaluate |
 | 测试种子 | 20000+i，同一固定布局上的不同小车初值，完整案例写scenarios.json |
 | 窗口频率 | 最多10 fps，不sleep等待真实仿真秒 |
+| 车身填充透明度 | rendering.py的EGO_FILL_ALPHA=90；范围0—255，约35%不透明度；边框、车头标记保持不透明 |
 | 轨迹采样 | 每次完整0.3 s控制步，不做内部0.01 s采样 |
 | world/target/邻车及目标 | Scene.to_dict/from_dict完整序列化 |
 | 训练终止/未完成回合 | episodes.jsonl与manifest分别保存 |

@@ -5,6 +5,8 @@ from PIL import Image, ImageDraw, ImageFont
 from .geometry import footprint
 from .sensors import scan_lidar
 
+EGO_FILL_ALPHA = 90  # 0: transparent, 255: opaque; keep the outline solid.
+
 
 def display_frame(state,scene,config,info,trajectory):
     size,margin=900,24
@@ -44,7 +46,10 @@ def display_frame(state,scene,config,info,trajectory):
     points=[point(x,y) for x,y in trajectory]
     if len(points)>1:
         draw.line(points,fill=(180,54,54),width=2)
-    polygon(footprint(state,config),fill=(65,135,175),outline=(24,72,108))
+    body_points=[point(x,y) for x,y in footprint(state,config).exterior.coords]
+    # Blend the body fill over the existing trajectory, rays and target markings.
+    ImageDraw.Draw(canvas,'RGBA').polygon(body_points,fill=(65,135,175,EGO_FILL_ALPHA))
+    draw.line(body_points,fill=(24,72,108),width=2)
     x,y,theta=state[:3]
     nose=[point(x+(config.front-.3)*math.cos(theta)-side*config.width*.35*math.sin(theta),
                 y+(config.front-.3)*math.sin(theta)+side*config.width*.35*math.cos(theta)) for side in (-1,1)]
