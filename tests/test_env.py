@@ -39,7 +39,7 @@ def test_seed_and_numerical_observation_are_reproducible():
     oa,_=a.reset(seed=42)
     ob,_=b.reset(seed=42)
     assert a.observation_space.contains(oa)
-    assert oa.shape==(26,) and oa.dtype==np.float32
+    assert oa.shape==(27,) and oa.dtype==np.float32
     np.testing.assert_array_equal(oa,ob)
 
 
@@ -48,7 +48,7 @@ def test_control_step_advances_clock_without_wall_clock_wait():
     env.reset(options={'state':[0,-1.6,math.pi/2,0,0]})
     _, _, done, truncated, info = env.step([0,0])
     np.testing.assert_allclose(info['vehicle_state'], [0,-1.6,math.pi/2,0,0])
-    assert info['sim_time'] == pytest.approx(.3)
+    assert info['sim_time'] == pytest.approx(.1)
     assert not done and not truncated
 
 
@@ -58,7 +58,7 @@ def test_world_exit_is_terminal_at_fixed_step_end_without_clipping_position():
     obs, reward, done, truncated, info = env.step(np.zeros(2))
     assert done and not truncated and reward < -50
     assert info['termination_reason'] == 'scene_out_of_bounds'
-    assert info['sim_time'] == pytest.approx(.3)
+    assert info['sim_time'] == pytest.approx(.1)
     assert info['vehicle_state'][0] < -9.2
     assert info['world_violation_m'] > 0
     assert env.observation_space.contains(obs)
@@ -71,7 +71,7 @@ def test_collision_is_terminal_at_fixed_step_end():
     env.reset(options={'state':[2.8,-1.58,math.pi/2,-1,0]})
     _, _, done, _, info = env.step(np.zeros(2))
     assert done and info['termination_reason'] == 'collision'
-    assert info['sim_time'] == pytest.approx(.3)
+    assert info['sim_time'] == pytest.approx(.1)
 
 
 def test_success_requires_five_consecutive_stopped_steps():
@@ -145,7 +145,7 @@ def test_episode_continues_past_thirty_seconds_before_the_step_limit():
         obs, _, done, truncated, info = env.step([0,0])
         assert not done and not truncated
         assert info['termination_reason'] is None
-    assert info['sim_time'] == pytest.approx(105.)
+    assert info['sim_time'] == pytest.approx(35.)
     assert env.observation_space.contains(obs)
 
 
@@ -160,7 +160,7 @@ def test_clock_is_derived_from_unified_control_step_count():
     env.reset(options={'state':[-9.195,4,0,-1,0]})
     _, _, done, _, info = env.step([0,0])
     assert done and env.control_steps == 1
-    assert info['sim_time'] == pytest.approx(.3)
+    assert info['sim_time'] == pytest.approx(.1)
 
 
 def test_each_action_performs_one_rk4_update_and_one_geometry_check(monkeypatch):
@@ -179,7 +179,7 @@ def test_each_action_performs_one_rk4_update_and_one_geometry_check(monkeypatch)
     monkeypatch.setattr(environment_module,'integrate',integrate_once)
     monkeypatch.setattr(environment_module,'assess_state',assess_once)
     env.step([0,0])
-    assert updates==[.3]
+    assert updates==[.1]
     assert len(checks)==1
 
 
@@ -195,7 +195,7 @@ def test_elapsed_time_observation_starts_at_zero_and_increases():
     obs, _ = env.reset(options={'state':[0,-1.6,math.pi/2,0,0]})
     assert obs[6] == 0
     obs, _, _, _, _ = env.step([0,0])
-    assert obs[6] == pytest.approx(.3/(30+.3))
+    assert obs[6] == pytest.approx(.1/(30+.1))
 
 
 def test_time_penalty_grows_as_the_episode_continues():
@@ -203,8 +203,8 @@ def test_time_penalty_grows_as_the_episode_continues():
     env.reset(options={'state':[0,-1.6,math.pi/2,0,0]})
     _, _, _, _, first = env.step([0,0])
     _, _, _, _, second = env.step([0,0])
-    assert first['reward_terms']['time'] == pytest.approx(-.03045)
-    assert second['reward_terms']['time'] == pytest.approx(-.03135)
+    assert first['reward_terms']['time'] == pytest.approx(-.01005)
+    assert second['reward_terms']['time'] == pytest.approx(-.01015)
 
 
 @pytest.mark.parametrize('growth,expected_cost',[(0.,.02),(2.,.044375)])

@@ -40,11 +40,11 @@ def test_relative_observation_invariant_to_rigid_world_transform():
     moved[:2]=rotation@state[:2]+shift
     moved[2]+=angle
     ob,_=b.reset(options={'scene':scene.transformed(angle,shift).to_dict(),'state':moved})
-    assert oa.shape == (26,)
+    assert oa.shape == (27,)
     np.testing.assert_allclose(oa,ob,atol=1e-6)
     assert a.observation_space.contains(oa)
     _,_,_,_,info=a.step([0,0])
-    assert set(info['reward_terms']) == {'shaping','time','terminal'}
+    assert set(info['reward_terms']) == {'shaping','time','terminal','direction_change'}
 
 
 def test_random_layouts_static_and_exactly_replayable():

@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-TASK_ID = 'bidirectional-lidar-v7'
+TASK_ID = 'bidirectional-reversal-v8'
 LIDAR_RAYS = 18
 
 
@@ -14,12 +14,14 @@ class EnvConfig:
     front: float = 3.6
     rear: float = .8
     width: float = 1.8
-    control_dt: float = .3
+    control_dt: float = .1
     max_episode_steps: int = 10000
     time_observation_scale: float = 30.
     time_penalty_initial: float = .1
     time_penalty_growth: float = .01
     time_penalty_max: float = 1.
+    direction_change_penalty: float = 20.
+    direction_deadband: float = .02
     v_min: float = -1.2
     v_max: float = 1.2
     steering_max: float = .6
@@ -65,13 +67,16 @@ class EnvConfig:
             raise ValueError('Geometric, timing and bound parameters must be finite and positive')
         if any(not math.isfinite(getattr(self,key)) or getattr(self,key)<0
                for key in ('time_penalty_initial','time_penalty_growth','layout_translation',
-                           'layout_rotation','neighbor_position_jitter','neighbor_heading_jitter')):
-            raise ValueError('Time penalty initial rate and growth must be finite and nonnegative')
+                           'layout_rotation','neighbor_position_jitter','neighbor_heading_jitter',
+                           'direction_change_penalty','direction_deadband')):
+            raise ValueError('Cost, randomization and direction parameters must be finite and nonnegative')
         if self.time_penalty_max<self.time_penalty_initial:
             raise ValueError('Time penalty maximum must be at least its initial rate')
         if (not all(math.isfinite(value) for value in (self.v_min,self.v_max,self.gamma))
                 or not self.v_min < 0 < self.v_max or not 0 < self.gamma < 1):
             raise ValueError('Require finite v_min < 0 < v_max and 0 < gamma < 1')
+        if self.direction_deadband>=min(abs(self.v_min),self.v_max):
+            raise ValueError('direction_deadband must be smaller than both speed limits')
         if self.steering_max >= math.pi / 2:
             raise ValueError('Invalid steering bound')
         if self.hold_steps < 1 or self.max_episode_steps < 1:

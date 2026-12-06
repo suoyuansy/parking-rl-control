@@ -72,7 +72,8 @@ class RunCallback(BaseCallback):
             print(f'TRAIN STATE | episode_sim_time={info["sim_time"]:.2f}s'
                   f' | v={info["vehicle_state"][3]:.3f}m/s'
                   f' | position_error={info["position_error_m"]:.3f}m'
-                  f' | reason={info.get("termination_reason") or "running"}',flush=True)
+                  f' | reason={info.get("termination_reason") or "running"}'
+                  f' | reversals={info.get("direction_change_count",0)}',flush=True)
         count=len(self.recent_episodes)
         if not count:
             print('TRAIN STATS | recent_episodes=0 | return_mean=n/a | success=n/a'
@@ -87,7 +88,8 @@ class RunCallback(BaseCallback):
               f' | step_limit={reasons["step_limit"]/count:.1%}'
               f' | duration_mean={mean("sim_time"):.2f}s'
               f' | position_error_mean={mean("position_error_m"):.3f}m'
-              f' | heading_error_mean={np.degrees(mean("heading_error_rad")):.2f}deg',flush=True)
+              f' | heading_error_mean={np.degrees(mean("heading_error_rad")):.2f}deg'
+              f' | reversals_mean={mean("direction_change_count"):.2f}',flush=True)
 
     def save(self,name):
         return save_checkpoint(self.model,self.directory/name,self.config)
@@ -100,7 +102,8 @@ class RunCallback(BaseCallback):
                                                   'position_error_m','heading_error_rad','max_state_violation',
                                                   'world_violation_m','max_speed_violation_mps','max_steering_violation_rad',
                                                   'collision','scene_out_of_bounds','layout_id','start_region','scenario',
-                                                  'control_steps','terminated','truncated')}
+                                                  'control_steps','terminated','truncated','direction_change_count','last_motion_direction')}
+                row['direction_change_count']=info.get('direction_change_count',0)
                 row['environment_steps']=self.num_timesteps
                 self.completed_episodes+=1
                 self.recent_episodes.append(row)
@@ -156,7 +159,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
               'source_dirty':bool(dirty.stdout.strip()),'status':'running',
               'episode_step_limit':config.max_episode_steps,
               'episode_time_limit':config.max_episode_steps*config.control_dt,
-              'evaluation_mode':'manual','policy_type':'MlpPolicy','observation_schema':'relative-goal-8+lidar-18',
+              'evaluation_mode':'manual','policy_type':'MlpPolicy','observation_schema':'relative-goal-8+lidar-18+last-motion-direction',
               'layout_sampling':'per_episode_static_randomization' if config.randomize_layout else 'configured_fixed',
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
     env=ParkingEnv(config,render_mode='human' if render else None)
@@ -201,7 +204,8 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
         if hasattr(env,'vehicle_state') and not env._done:
             manifest['unfinished_episode']={'sim_time':env.sim_time,
                 'control_steps':env.control_steps,'vehicle_state':env.vehicle_state.tolist(),
-                'episode_return':env.episode_return,'scenario':env.scenario_snapshot()}
+                'episode_return':env.episode_return,'scenario':env.scenario_snapshot(),
+                'last_motion_direction':env.last_motion_direction,'direction_change_count':env.direction_change_count}
         manifest['elapsed_seconds']=time.perf_counter()-started
         (output/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
         callback.report_progress(manifest['status'])

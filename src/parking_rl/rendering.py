@@ -64,7 +64,7 @@ def display_frame(state,scene,config,info,trajectory):
     font=ImageFont.load_default(size=17)
     control=info.get('physical_action',[0,0])
     lines=[
-        f"{info.get('mode','check')} | episode={info.get('episode_id',0)} | steps={info.get('control_steps',0)} | reason={info.get('termination_reason') or 'running'}",
+        f"{info.get('mode','check')} | episode={info.get('episode_id',0)} | steps={info.get('control_steps',0)} | reason={info.get('termination_reason') or 'running'} | reversals={info.get('direction_change_count',0)}",
         f"v={state[3]:.3f} m/s | steering={state[4]:.3f} rad | a={control[0]:.3f} | omega={control[1]:.3f}",
         f"reward={info.get('reward',0):.3f} | return={info.get('episode_return',0):.3f} | goal error={info.get('position_error_m',0):.3f} m",
         f"18 rays / range={config.lidar_range:g} m | orange: obstacle | purple: boundary | hollow: no hit",

@@ -70,9 +70,10 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     prediction_seconds=0.
     predictions=0
     flags=['collision','scene_out_of_bounds']
-    reward_fields=['shaping','time','terminal']
+    reward_fields=['shaping','time','direction_change','terminal']
     fields=['step','time','x','y','theta','v','delta','q_a','q_omega','a','omega','reward','reason',
             'world_violation_m','speed_violation_mps','steering_violation_rad',*flags,'terminated','truncated',
+            'last_motion_direction','direction_changed','direction_change_count',
             *['reward_'+key for key in reward_fields],'layout_id',*['lidar_'+str(i)+'_m' for i in range(LIDAR_RAYS)]]
     print(f'EVAL START | episodes={len(states)} | episode_step_limit={config.max_episode_steps}'
           f' | episode_time_limit={config.max_episode_steps*config.control_dt:g}s | Ctrl+C interrupts evaluation',flush=True)
@@ -90,6 +91,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                 initial={key:0 for key in fields}
                 initial.update(dict(zip(['x','y','theta','v','delta'],state)))
                 initial.update({'reason':'','terminated':False,'truncated':False,'layout_id':case['layout_id'],
+                                'last_motion_direction':info['last_motion_direction'],'direction_changed':False,
                                 **{key:False for key in flags},
                                 **{'lidar_'+str(k)+'_m':v for k,v in enumerate(info['lidar_distances_m'])}})
                 writer.writerow(initial)
@@ -115,6 +117,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                                 'speed_violation_mps':info['max_speed_violation_mps'],
                                 'steering_violation_rad':info['max_steering_violation_rad'],
                                 **{key:info[key] for key in flags},'terminated':terminated,'truncated':truncated,
+                                **{key:info[key] for key in ['last_motion_direction','direction_changed','direction_change_count']},
                                 **{'reward_'+key:info['reward_terms'][key] for key in reward_fields},
                                 'layout_id':info['layout_id'],
                                 **{'lidar_'+str(k)+'_m':v for k,v in enumerate(info['lidar_distances_m'])}})
@@ -135,7 +138,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                             'max_speed_violation_mps':info['max_speed_violation_mps'],
                             'max_steering_violation_rad':info['max_steering_violation_rad'],
                             **{key:info[key] for key in flags},
-                            'control_total_variation':total_variation})
+                            'control_total_variation':total_variation,'direction_change_count':info['direction_change_count']})
             active_episode=None
             print(f'EVAL EPISODE | episode={i+1}/{len(states)} | reason={info["termination_reason"]}'
                   f' | sim_time={info["sim_time"]:.2f}s',flush=True)
@@ -165,7 +168,8 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
         if active_episode is not None:
             provenance['unfinished_episode']={'episode':active_episode,'sim_time':env.sim_time,
                 'control_steps':env.control_steps,'vehicle_state':env.vehicle_state.tolist(),
-                'episode_return':env.episode_return,'scenario':env.scenario_snapshot()}
+                'episode_return':env.episode_return,'scenario':env.scenario_snapshot(),
+                'last_motion_direction':env.last_motion_direction,'direction_change_count':env.direction_change_count}
         (output/'episodes.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
         (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
         env.close()

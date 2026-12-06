@@ -14,25 +14,27 @@ def test_rest_can_move_in_either_direction_with_one_default_step(sign):
     env.reset(options={'state':[0,-1.6,math.pi/2,0,0]})
     _,_,terminated,truncated,info=env.step([sign,0])
     assert not terminated and not truncated
-    assert info['sim_time']==pytest.approx(.3)
-    np.testing.assert_allclose(info['vehicle_state'],[0,-1.6+sign*.045,math.pi/2,sign*.3,0],atol=1e-12)
+    assert info['sim_time']==pytest.approx(.1)
+    np.testing.assert_allclose(info['vehicle_state'],[0,-1.6+sign*.005,math.pi/2,sign*.1,0],atol=1e-12)
 
 
 def test_reverse_braking_crosses_zero_continuously_then_moves_forward():
     cfg=EnvConfig()
-    state=np.array([0,-1.6,math.pi/2,-.3,0])
+    state=np.array([0,-1.6,math.pi/2,-.1,0])
     stopped=integrate(state,physical_action(state,[1,0],cfg),cfg.control_dt,cfg.wheelbase)
     assert stopped[3]==pytest.approx(0.,abs=1e-12)
     forward=integrate(stopped,physical_action(stopped,[1,0],cfg),cfg.control_dt,cfg.wheelbase)
-    assert forward[3]==pytest.approx(.3)
+    assert forward[3]==pytest.approx(.1)
     assert forward[1]>stopped[1]
 
 
 def test_a_car_past_the_goal_can_correct_forward_and_finish():
     env=ParkingEnv()
     env.reset(options={'state':[0,-6.2,math.pi/2,0,0]})
-    env.step([1,0])
-    env.step([-1,0])
+    for _ in range(4):
+        env.step([1,0])
+    for _ in range(4):
+        env.step([-1,0])
     assert env.vehicle_state[1]>-6.2
     assert abs(env.vehicle_state[3])<1e-12
     for _ in range(4):

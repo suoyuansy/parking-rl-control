@@ -198,7 +198,7 @@ def test_global_training_budget_preserves_an_unfinished_episode(tmp_path,capsys,
     assert 'episodes=0' in output and 'recent_episodes=0' in output
     assert 'return_mean=n/a' in output and 'TRAIN STATE' in output
     assert 'timeout=' not in output
-    assert result['unfinished_episode']['sim_time']==pytest.approx(4.8)
+    assert result['unfinished_episode']['sim_time']==pytest.approx(1.6)
     assert len(result['unfinished_episode']['vehicle_state'])==5
 
 
@@ -221,7 +221,7 @@ def test_evaluation_preserves_partial_results_on_interrupt_before_the_step_limit
     assert model.calls==1051
     manifest=json.loads((output/'manifest.json').read_text())
     assert manifest['status']=='interrupted'
-    assert manifest['episode_time_limit']==600. and manifest['episode_step_limit']==2000
+    assert manifest['episode_time_limit']==200. and manifest['episode_step_limit']==2000
     assert manifest['completed_episodes']==int(complete_first)
     assert manifest['unfinished_episode']['sim_time']>100
     assert manifest['unfinished_episode']['episode']==int(complete_first)
@@ -361,7 +361,7 @@ def test_fixed_evaluation_initial_states_are_reproducible_on_the_configured_scen
         env.reset(options={'state':state})
 
 
-@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2','vertical-fixedstep-v3','vertical-feasible-v4','vertical-stepcap-v5','static-lidar-v6'])
+@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2','vertical-fixedstep-v3','vertical-feasible-v4','vertical-stepcap-v5','static-lidar-v6','bidirectional-lidar-v7'])
 def test_legacy_task_checkpoint_is_rejected_before_creating_output(tmp_path,old_task_id):
     source=tmp_path/'source'
     train_run('ppo',source,steps=8)

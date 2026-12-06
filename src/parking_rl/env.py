@@ -23,8 +23,8 @@ class ParkingEnv(gym.Env):
         self.render_mode = render_mode
         self.action_space = spaces.Box(-1.,1.,shape=(2,),dtype=np.float32)
         self.observation_space = spaces.Box(
-            np.array([-1,-1,-1,-1,-1,-1,0,0]+[0]*LIDAR_RAYS,dtype=np.float32),
-            np.ones(8+LIDAR_RAYS,dtype=np.float32))
+            np.array([-1,-1,-1,-1,-1,-1,0,0]+[0]*LIDAR_RAYS+[-1],dtype=np.float32),
+            np.ones(9+LIDAR_RAYS,dtype=np.float32))
         self._done = True
         self._viewer_created = False
         self._viewer_closed = False
@@ -106,6 +106,9 @@ class ParkingEnv(gym.Env):
         self.sim_time = 0.
         self.control_steps = 0
         self.hold_count = 0
+        self.last_motion_direction = self._motion_direction(z[3])
+        self.last_direction_changed = False
+        self.direction_change_count = 0
         self.episode_return = 0.
         self.min_clearance = geometry['obstacle_clearance_m']
         self.max_violation = 0.
@@ -122,6 +125,10 @@ class ParkingEnv(gym.Env):
         angle = math.atan2(math.sin(z[2]-goal[2]),math.cos(z[2]-goal[2]))
         return math.hypot(z[0]-goal[0],z[1]-goal[1]),angle
 
+    def _motion_direction(self,speed):
+        threshold=self.config.direction_deadband+1e-9
+        return 1 if speed>threshold else (-1 if speed<-threshold else 0)
+
     def _potential(self):
         distance,angle = self._errors()
         return -(min(distance/10,2)+.5*(1-math.cos(angle)))
@@ -137,7 +144,7 @@ class ParkingEnv(gym.Env):
         values=[(ct*dx+st*dy)/c.position_scale,(-st*dx+ct*dy)/c.position_scale,
                 math.sin(angle),math.cos(angle),z[3]/(c.v_max if z[3]>=0 else abs(c.v_min)),z[4]/c.steering_max,
                 self.sim_time/(self.sim_time+c.time_observation_scale),self.hold_count/c.hold_steps,
-                *(self.lidar_scan.distances/c.lidar_range)]
+                *(self.lidar_scan.distances/c.lidar_range),self.last_motion_direction]
         return np.clip(np.asarray(values,dtype=np.float32),self.observation_space.low,self.observation_space.high)
 
     def _time_penalty(self,start,end):
@@ -163,6 +170,8 @@ class ParkingEnv(gym.Env):
                 'max_speed_violation_mps':self.max_speed_violation,
                 'max_steering_violation_rad':self.max_steering_violation,
                 'mode':self.mode_label,'episode_id':self.episode_id,
+                'last_motion_direction':self.last_motion_direction,
+                'direction_changed':self.last_direction_changed,'direction_change_count':self.direction_change_count,
                 'layout_id':self.scene.layout_id,'start_region':self.start_region,
                 'lidar_distances_m':self.lidar_scan.distances.copy(),
                 **({'scenario':self.scenario_snapshot()} if reason is not None else {})}
@@ -176,6 +185,12 @@ class ParkingEnv(gym.Env):
         start_time = self.sim_time
         elapsed = c.control_dt
         self.vehicle_state = integrate(self.vehicle_state,control,elapsed,c.wheelbase)
+        direction=self._motion_direction(self.vehicle_state[3])
+        self.last_direction_changed=direction!=0 and self.last_motion_direction!=0 and direction!=self.last_motion_direction
+        if self.last_direction_changed:
+            self.direction_change_count+=1
+        if direction!=0:
+            self.last_motion_direction=direction
         self.control_steps += 1
         self.sim_time = self.control_steps*c.control_dt
         reason,geometry = assess_state(self.vehicle_state,self.scene,c)
@@ -202,6 +217,7 @@ class ParkingEnv(gym.Env):
         self._done = terminated or truncated
         terms = {'shaping':10*(c.gamma*(0. if terminated else self._potential())-before),
                  'time':self._time_penalty(start_time,self.sim_time),
+                 'direction_change':-c.direction_change_penalty if self.last_direction_changed else 0.,
                  'terminal':100. if reason=='success' else (-100. if terminated else 0.)}
         reward = float(sum(terms.values()))
         self.episode_return += reward

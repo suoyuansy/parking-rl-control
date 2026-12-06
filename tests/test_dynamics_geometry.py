@@ -24,7 +24,7 @@ def test_reverse_positive_steering_reduces_heading():
 def test_feasible_action_endpoints_limit_forward_acceleration_and_steering():
     cfg = EnvConfig()
     u = physical_action(np.array([0., 8., 0., 1.19, .59]), np.ones(2), cfg)
-    np.testing.assert_allclose(u, [1/30, 1/30], atol=1e-12)
+    np.testing.assert_allclose(u, [0.1, 0.1], atol=1e-12)
     np.testing.assert_allclose(physical_action(np.array([0.,8.,0.,0.,0.]), np.zeros(2), cfg), [0.,0.])
 
 
@@ -34,8 +34,8 @@ def test_feasible_mapping_makes_the_old_stalled_action_reverse_and_recenter():
     control=physical_action(state,[-.5,-.5],cfg)
     np.testing.assert_allclose(control,[-.5,.125],atol=1e-12)
     updated=integrate(state,control,cfg.control_dt,cfg.wheelbase)
-    assert updated[3]==pytest.approx(-.15)
-    assert updated[4]==pytest.approx(-.5625)
+    assert updated[3]==pytest.approx(-.05)
+    assert updated[4]==pytest.approx(-.5875)
     assert np.linalg.norm(updated[:2]-state[:2])>0.001
 
 
@@ -43,7 +43,7 @@ def test_feasible_mapping_makes_the_old_stalled_action_reverse_and_recenter():
     (0.,-.6,[-1.,0.],[1.,.5]),
     (-1.2,.6,[0.,-.5],[1.,0.]),
     (-.6,0.,[-1.,-.5],[1.,.5]),
-    (-.01,.59,[-1.,-.5],[1.,1/30]),
+    (-.01,.59,[-1.,-.5],[1.,0.1]),
 ])
 def test_feasible_mapping_covers_the_interval_without_a_clipped_plateau(speed,steering,expected_low,expected_high):
     cfg=EnvConfig()
