@@ -2,11 +2,11 @@
 
 智能控制课程自动泊车项目。使用 Python 建立二维静态泊车仿真，调用 Stable-Baselines3 的 SAC 和 PPO 学习加速度、前轮转角速度控制。当前版本使用 **26维数值观测与18束测距**，图像仅用于训练现场展示。
 
-当前任务：`static-lidar-v6`。多布局场景与学习链路已实现；学习性能尚待正式训练和独立评估。旧图像模型不能直接续训，本地历史模型保持原样。
+当前任务：`static-lidar-v6`。固定居中场景与学习链路已实现；学习性能尚待正式训练和独立评估。旧图像模型不能直接续训，本地历史模型保持原样。
 
 ## 1. 任务与范围
 
-依据[课程原始任务](docs/assignment/20261118-《智能控制》课外作业.doc)，建立五状态车辆运动学、完整车身碰撞约束与连续控制策略。第一版覆盖不同静态垂直泊车布局：车位组合的位置、方向、邻车间距存在变化；邻车在一个回合内静止。
+依据[课程原始任务](docs/assignment/20261118-《智能控制》课外作业.doc)，建立五状态车辆运动学、完整车身碰撞约束与连续控制策略。当前采用固定居中垂直泊车布局：目标车位、邻车位置与朝向在各回合保持一致，每回合只重新采样小车初始状态。
 
 当前未覆盖动态交通、迷宫式全局寻路或任意起点的可达性保证。后续在垂直泊车验收后扩展平行泊车。原题提及平滑性，现按用户要求移除相关训练代价，仍记录控制变化用于最终报告。
 
@@ -17,7 +17,7 @@
 | [TECHNICAL_PLAN.md](TECHNICAL_PLAN.md) | 场景、坐标、观测、动作、奖励、学习流程及验收 |
 | [PROGRESS.md](PROGRESS.md) | 最新验证证据、历史结果、待完成工作 |
 | [docs/PARAMETERS.md](docs/PARAMETERS.md) | 全部36个配置字段、命令选项、算法超参数及调整建议 |
-| [实施计划](docs/superpowers/2026-12-06-static-lidar-plan.md) | 本次数值测距与多布局改造范围 |
+| [实施计划](docs/superpowers/2026-12-06-static-lidar-plan.md) | 数值测距改造与固定布局修订记录 |
 | [旧版试运行报告](docs/experiments/PILOT_REPORT.md) | 历史图像任务的链路与失败记录，不代表当前策略效果 |
 
 ## 3. 场景与感知
@@ -28,11 +28,11 @@
 
 基准目标车位中心为(0,0)，尺寸2.8 × 5.8 m，车头朝上；两辆邻车车身中心为(-2.8,0)、(2.8,0)。车辆长4.4 m、宽1.8 m，后轴到车身中心偏移1.4 m，因此基准目标**后轴位置为(0,-1.4)**。绿色大框为成功判定区域，内部细框是理想车身参考，均不参与测距或碰撞；深色实体为邻车，蓝色为受控车。
 
-每次普通reset随机改变车位组合中心（各轴±0.6 m）、整体航向（±30°）、邻车局部位置（各轴±0.15 m）及航向（±3°）。非法布局拒绝重采样。车位和邻车在回合内保持静止。将配置 `randomize_layout` 改为 `false` 可固定为居中基准布局。
+默认 `randomize_layout=false`：目标车位及邻车固定在上述居中位置，跨回合不平移、不旋转、不偏移；只有小车初始位姿重新采样。小车继续使用现有矩形外形、尺寸和五状态运动学。随机布局参数仅保留为可选扩展，默认不启用。
 
-![不同静态布局示例](docs/assets/static-layouts.png)
+![固定布局下的不同小车起点](docs/assets/static-layouts.png)
 
-18束射线以车身几何中心为原点，随车体旋转，覆盖360°，角间隔20°，最大量程10 m。射线0指向车头，序号递增为逆时针。橙色点表示命中邻车，紫色点表示命中边界，空心点表示量程内无命中；虚线圆表示感知范围。射线长度是传感器到命中点的距离，**不是车身与障碍物的最小间隙**。18束属于稀疏局部感知，完整车身几何检查独立执行。
+18束射线以车身几何中心为原点，随车体旋转，覆盖360°，角间隔20°，最大量程5 m。射线0指向车头，序号递增为逆时针。橙色点表示命中邻车，紫色点表示命中边界，空心点表示量程内无命中；虚线圆表示感知范围。射线长度是传感器到命中点的距离，**不是车身与障碍物的最小间隙**。18束属于稀疏局部感知，完整车身几何检查独立执行。
 
 ## 4. 状态、动作与奖励
 
@@ -46,7 +46,7 @@
 | 5 | 当前前轮转角 | delta/0.6 |
 | 6 | 已用回合时间 | t/(t+30)，不是30秒截止 |
 | 7 | 成功保持计数 | hold_count/5 |
-| 8—25 | 18束测距 | 距离/10，无命中为1 |
+| 8—25 | 18束测距 | 距离/5，无命中为1 |
 
 不输入场景图、世界绝对坐标及历史加速度/转角速度。当前V和delta必须保留，因为它们决定下一步运动。相对量可减少对坐标位置的依赖；局部测距存在遮挡，不能据此保证任意地图泛化。
 
@@ -143,7 +143,7 @@ parking-rl --help
 **第6步：启动带窗口的训练。**
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/sac-lidar-seed0-001
+parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/sac-fixed5m-seed0-001
 ```
 
 该命令从头训练当前数值策略。目录必须尚不存在，重复运行时修改编号。小型MLP可用CPU，若需要GPU将 `--device cpu` 改为 `--device cuda`；以本机实测吞吐决定设备，GPU不一定更快。预算300000只是初次正式实验的起点，不保证收敛。
@@ -165,26 +165,26 @@ parking-rl train --algorithm sac --config config/default.json --steps 300000 --s
 SAC的8次更新不是遍历整个回放池8遍；PPO的10个epoch是对当前1024条数据做10遍训练。策略按观测逐步选动作，采集块内权重不变，更新不重置回合。首次SAC更新发生在完成5024步后。`--steps` 为整次训练新增交互预算，跨回合累计；SAC按32步块完成，最多多31步，PPO按1024步rollout完成，最多多1023步。
 
 ```powershell
-parking-rl train --algorithm ppo --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/ppo-lidar-seed0-001
+parking-rl train --algorithm ppo --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/ppo-fixed5m-seed0-001
 ```
 
-每1000步输出进度、现实耗时、速度及最近最多100个完整回合的指标；每10000步保存检查点和latest。回合成功、碰撞、越界或截断后，重新采样布局与初值。全局预算耗尽时仍未结束的回合单独记入manifest，不算完整回合或失败。训练中及训练结束后均不自动评估。
+每1000步输出进度、现实耗时、速度及最近最多100个完整回合的指标；每10000步保存检查点和latest。回合成功、碰撞、越界或截断后，在固定布局上重新采样小车初值。全局预算耗尽时仍未结束的回合单独记入manifest，不算完整回合或失败。训练中及训练结束后均不自动评估。
 
-### 5.3 恢复与独立布局评估
+### 5.3 恢复与固定场景评估
 
 只恢复当前 `static-lidar-v6` 模型，使用新输出目录：
 
 ```powershell
-parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume output/runs/sac-lidar-seed0-001/model.zip --output output/runs/sac-lidar-resumed-001
+parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume output/runs/sac-fixed5m-seed0-001/model.zip --output output/runs/sac-fixed5m-resumed-001
 ```
 
-恢复权重、优化器和累计步数，沿用来源配置；不恢复经验回放、完整随机数流或未完成场景。SAC重新预热来源配置中的5000步。旧v5及更早图像模型会在创建新输出目录前被拒绝，不改动历史文件。
+恢复权重、优化器和累计步数，沿用来源配置；不恢复经验回放、完整随机数流或未完成场景。SAC重新预热来源配置中的5000步。已有v6检查点会保留其原来的布局与测距配置；要使用本次固定布局和5 m量程，请按当前default.json新建训练。旧v5及更早图像模型会在创建新输出目录前被拒绝，不改动历史文件。
 
-独立评估使用确定性动作，默认按种子20000+i生成100个测试场景，保存完整布局及初始状态。要比较不同模型，显式重放同一个测试集合：
+独立评估使用确定性动作，默认按种子20000+i生成固定布局上的100个小车测试初值，保存完整布局及初始状态。要比较不同模型，显式重放同一个测试集合：
 
 ```powershell
-parking-rl evaluate --algorithm sac --model output/runs/sac-lidar-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-lidar-seed0-001
-parking-rl evaluate --algorithm ppo --model output/runs/ppo-lidar-seed0-001/model.zip --scenarios output/evaluation/sac-lidar-seed0-001/scenarios.json --output output/evaluation/ppo-lidar-seed0-001
+parking-rl evaluate --algorithm sac --model output/runs/sac-fixed5m-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-fixed5m-seed0-001
+parking-rl evaluate --algorithm ppo --model output/runs/ppo-fixed5m-seed0-001/model.zip --scenarios output/evaluation/sac-fixed5m-seed0-001/scenarios.json --output output/evaluation/ppo-fixed5m-seed0-001
 ```
 
 `--scenarios` 优先使用文件内全部案例，此时 `--episodes` 不参与选例。结果包含 `scenarios.json`、初值、逐步轨迹（含18束距离）、逐回合结果、汇总和首例图像。保存的场景还可通过Python接口 `reset(options={'scenario':case})` 重放；仅传 `state` 则使用居中基准场景。
@@ -207,13 +207,13 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 
 ## 6. 总体流程与验收
 
-1. 验证运动学、动作边界、整车碰撞、测距及随机场景的合法性。
+1. 验证运动学、动作边界、整车碰撞、测距及固定场景初值的合法性。
 2. 使用相同观测与奖励分别训练SAC、PPO；先观察学习行为，再做多种子实验。
 3. 使用冻结的完整测试布局比较模型；统计成功、碰撞、越界、截断、误差和耗时。
 4. 根据失败轨迹调整单一因素，保存配置和模型身份，避免只看训练return。
 5. 垂直泊车验收后，扩展平行泊车并单独验证。
 
-相对坐标、随机布局与测距为泛化提供训练条件；是否适用于新布局必须由独立测试证明。稀疏局部测距不能保证完整地图可观测，当前起点仅保证几何合法，不保证全部在仅倒车约束下可达。
+当前训练固定布局上的不同起点；相对坐标与测距为后续扩展提供接口，是否适用于新布局必须另做独立测试。稀疏局部测距不能保证完整地图可观测，当前起点仅保证几何合法，不保证全部在仅倒车约束下可达。
 
 ## 7. 项目结构与代码文件说明
 
@@ -247,7 +247,7 @@ parking-rl-control/
 | `src/parking_rl/evaluation.py` | 完整固定测试场景、确定性评估、场景重放、轨迹及统计 |
 | `src/parking_rl/provenance.py` | 模型/策略哈希及检查点身份，关联配置与步数 |
 | `tests/test_dynamics_geometry.py` | 解析运动、倒车转向、动作可执行区间、车身和边界 |
-| `tests/test_env.py` | 多布局采样、数值观测、时钟、奖励、成功和失败 |
+| `tests/test_env.py` | 固定布局与随机初值采样、数值观测、时钟、奖励、成功和失败 |
 | `tests/test_lidar_layouts.py` | 首次命中、自身/车位排除、量程、刚体变换不变性、完整布局重放 |
 | `tests/test_episode_limits.py` | 精确10000步截断、终止优先、回放自举、评估有界 |
 | `tests/test_sac_schedule.py` | 正式32步/8次更新节奏、预热阈值、采集块内权重不变 |

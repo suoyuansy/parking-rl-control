@@ -43,12 +43,12 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | `target_width` | 2.8 | m | 车位横向宽度，决定整车入位区域 |
 | `target_depth` | 5.8 | m | 车位沿目标车头方向的长度 |
 | `neighbor_spacing` | 2.8 | m | 基准邻车车身中心相对目标中心的左右间距 |
-| `randomize_layout` | true | bool | true每回合随机布局；false固定为居中基准 |
-| `layout_translation` | 0.6 | m | 车位组合中心各世界轴均匀平移±该值 |
-| `layout_rotation` | 0.5235987756 | rad | 整体目标航向相对基准均匀变化±该值；默认30° |
-| `neighbor_position_jitter` | 0.15 | m | 每邻车沿目标右向、前向各自均匀偏移±该值 |
-| `neighbor_heading_jitter` | 0.05235987756 | rad | 每邻车相对目标航向独立均匀变化±该值；默认3° |
-| `lidar_range` | 10 | m | 18束测距最大距离，无命中返回该值；也是距离归一化分母 |
+| `randomize_layout` | false | bool | 默认固定居中布局，跨回合不改变；true仅用于可选扩展 |
+| `layout_translation` | 0.6 | m | 可选随机布局的各轴平移范围，默认不启用 |
+| `layout_rotation` | 0.5235987756 | rad | 可选随机布局的整体航向扰动，±30°，默认不启用 |
+| `neighbor_position_jitter` | 0.15 | m | 可选邻车位置扰动，默认不启用 |
+| `neighbor_heading_jitter` | 0.05235987756 | rad | 可选邻车航向扰动，±3°，默认不启用 |
+| `lidar_range` | 5 | m | 18束测距最大距离，无命中返回该值；也是距离归一化分母 |
 | `position_scale` | 25 | m | 目标相对位置归一化固定尺度，须≥世界对角线 |
 | `position_tolerance` | 0.15 | m | 成功后轴位置误差上限 |
 | `heading_tolerance` | 0.1745329252 | rad | 成功车身航向误差上限，默认10° |
@@ -84,7 +84,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 
 ## 4. 初值与观测协议
 
-初值分支参数目前位于`env.py::_sample()`，按目标坐标系生成，不是世界绝对坐标：
+默认车位和邻车位置固定，每回合只采样小车初值。初值分支参数目前位于`env.py::_sample()`，按目标坐标系生成，不是世界绝对坐标：
 
 | 候选分支 | 右偏移/m | 前向距离/m | 航向误差 |
 |---|---|---|---|
@@ -94,7 +94,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 
 三个候选分支各1/3，左右各半；拒绝非法整车初值后接受比例可能变化。初始V/delta为0，状态几何合法不等于已证明倒车可达。仅传`reset(options={'state':...})`固定居中布局；布局连同初值使用`scenario`重放。
 
-观测顺序固定为目标车体相对位置2项、目标航向差sin/cos、当前V/delta、时间/保持计数、18束距离，共26项。没有历史加速度或历史转角速度，也没有图像。量程内未命中为1，射线0指向车头，逆时针每20°一束。车体前向/左向与初值表中的前向/右向要区分符号。
+观测顺序固定为目标车体相对位置2项、目标航向差sin/cos、当前V/delta、时间/保持计数、18束距离，共26项。没有历史加速度或历史转角速度，也没有图像。默认测距以5 m为最大量程和归一化分母，量程内未命中为1，射线0指向车头，逆时针每20°一束。车体前向/左向与初值表中的前向/右向要区分符号。
 
 18束只提供局部距离，可能遮挡或漏过薄小物体，不承诺完全可观测。评估轨迹额外记录真实全局状态以便分析，但这些全局诊断量不进入策略。
 
@@ -157,7 +157,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | 统计窗口 | 最近最多100个完整回合 |
 | 保存检查点 | 每10000累计环境步，训练终止时另存model |
 | 训练同步评估 | 无，手动调用evaluate |
-| 测试种子 | 20000+i，完整案例写scenarios.json |
+| 测试种子 | 20000+i，同一固定布局上的不同小车初值，完整案例写scenarios.json |
 | 窗口频率 | 最多10 fps，不sleep等待真实仿真秒 |
 | 轨迹采样 | 每次完整0.1 s控制步，不做内部0.01 s采样 |
 | world/target/邻车及目标 | Scene.to_dict/from_dict完整序列化 |

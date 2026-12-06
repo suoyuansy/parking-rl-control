@@ -8,7 +8,7 @@ from parking_rl.env import ParkingEnv
 from parking_rl.geometry import footprint
 
 
-def test_default_initial_states_cover_relative_regions_and_multiple_static_layouts():
+def test_default_initial_states_vary_on_one_fixed_centered_layout():
     env=ParkingEnv()
     regions,layouts=set(),set()
     try:
@@ -19,7 +19,9 @@ def test_default_initial_states_cover_relative_regions_and_multiple_static_layou
             regions.add(info['start_region'])
             layouts.add(info['layout_id'])
         assert regions=={'near','offset','left','right'}
-        assert len(layouts)==120
+        assert len(layouts)==1
+        np.testing.assert_allclose(env.scene.target.centroid.coords[0],[0,0],atol=1e-12)
+        np.testing.assert_allclose(sorted(o.centroid.x for o in env.scene.obstacles),[-2.8,2.8])
     finally:
         env.close()
 

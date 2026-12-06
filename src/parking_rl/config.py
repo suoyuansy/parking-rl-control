@@ -33,12 +33,12 @@ class EnvConfig:
     target_width: float = 2.8
     target_depth: float = 5.8
     neighbor_spacing: float = 2.8
-    randomize_layout: bool = True
+    randomize_layout: bool = False
     layout_translation: float = .6
     layout_rotation: float = math.pi / 6
     neighbor_position_jitter: float = .15
     neighbor_heading_jitter: float = math.pi / 60
-    lidar_range: float = 10.
+    lidar_range: float = 5.
     position_scale: float = 25.
     position_tolerance: float = .15
     heading_tolerance: float = math.pi / 18

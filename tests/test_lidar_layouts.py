@@ -17,8 +17,8 @@ def test_centered_geometry_and_lidar_ignore_target_and_ego():
     assert scene.target.centroid.distance(box(-1,-1,1,1).centroid) < 1e-9
     scan = scan_lidar(scene.goal_state, scene, cfg)
     assert len(scan.distances) == 18
-    assert scan.distances[0] == 7.5  # front ray reaches world, not target outline
-    assert scan.hit_types[0] == 'boundary'
+    assert scan.distances[0] == 5.  # no hit within the new 5 m sensing range
+    assert scan.hit_types[0] == 'none'
     assert min(scan.distances) > 1.8  # own body is never sensed
     short = scan_lidar(scene.goal_state, scene, replace(cfg,lidar_range=1.))
     np.testing.assert_allclose(short.distances, 1.)
@@ -46,7 +46,7 @@ def test_relative_observation_invariant_to_rigid_world_transform():
 
 
 def test_random_layouts_static_and_exactly_replayable():
-    env = ParkingEnv()
+    env = ParkingEnv(EnvConfig(randomize_layout=True))
     identifiers=set()
     for seed in range(30):
         obs,info=env.reset(seed=seed)
@@ -84,13 +84,13 @@ def test_scene_replay_rejects_a_stale_geometry_identifier():
 
 
 def test_integer_json_goal_centers_support_random_layouts():
-    env=ParkingEnv(EnvConfig(goal_center_x=0,goal_center_y=0))
+    env=ParkingEnv(EnvConfig(goal_center_x=0,goal_center_y=0,randomize_layout=True))
     observation,_=env.reset(seed=1)
     assert env.observation_space.contains(observation)
 
 
 def test_first_hit_is_nearest_obstacle_not_far_boundary():
-    cfg=EnvConfig()
+    cfg=EnvConfig(lidar_range=10.)
     scene=Scene(box(-7.5,-7.5,7.5,7.5),(box(2,-1,3,1),box(4,-1,5,1)))
     scan=scan_lidar(np.array([-1.4,0,0,0,0]),scene,cfg)
     np.testing.assert_allclose(scan.origin,[0,0],atol=1e-12)
@@ -120,7 +120,7 @@ def test_heldout_layout_set_can_be_replayed_and_is_distinct_from_training_sample
     import json
     import torch
     from parking_rl.evaluation import make_scenarios,evaluate_model
-    cfg=replace(EnvConfig(),max_episode_steps=2)
+    cfg=replace(EnvConfig(),max_episode_steps=2,randomize_layout=True)
     cases=make_scenarios(cfg,episodes=5)
     assert cases==make_scenarios(cfg,episodes=5)
     train=ParkingEnv(cfg)
