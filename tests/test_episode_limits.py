@@ -17,20 +17,20 @@ def test_default_episode_truncates_exactly_on_step_10000_and_requires_reset():
     try:
         env.reset(options={'state':[0,3,math.pi/2,0,0]})
         for _ in range(9999):
-            _,_,terminated,truncated,_=env.step([1,0])
+            _,_,terminated,truncated,_=env.step([0,0])
             assert not terminated and not truncated
-        obs,_,terminated,truncated,info=env.step([1,0])
+        obs,_,terminated,truncated,info=env.step([0,0])
         assert not terminated and truncated
         assert info['termination_reason']=='step_limit' and not info['is_success']
-        assert info['control_steps']==10000 and info['sim_time']==1000.
+        assert info['control_steps']==10000 and info['sim_time']==3000.
         assert env.observation_space.contains(obs)
         assert info['reward_terms']['terminal']==0.
         assert info['reward_terms']['shaping']==pytest.approx(.022)
         with pytest.raises(RuntimeError):
-            env.step([1,0])
+            env.step([0,0])
         env.reset(options={'state':[0,3,math.pi/2,0,0]})
         assert env.control_steps==0
-        assert env.step([1,0])[3] is False
+        assert env.step([0,0])[3] is False
     finally:
         env.close()
 
@@ -44,9 +44,9 @@ def test_real_terminal_outcomes_take_priority_on_the_last_allowed_step(kind):
     try:
         env.reset(options={'state':states[kind]})
         env.control_steps=999
-        env.sim_time=99.9
+        env.sim_time=999*env.config.control_dt
         env.hold_count=4 if kind=='success' else 0
-        _,_,terminated,truncated,info=env.step([1,0])
+        _,_,terminated,truncated,info=env.step([0,0])
         assert terminated and not truncated
         assert info['termination_reason']==kind
         assert info['reward_terms']['terminal']==(100. if kind=='success' else -100.)
@@ -65,12 +65,12 @@ def test_sac_replay_preserves_the_timeout_and_bootstraps_from_the_real_final_obs
     try:
         model=build_model('sac',env,seed=0,device='cpu')
         # Keep the real collection/replay path; control only random warm-up actions.
-        monkeypatch.setattr(env.action_space,'sample',lambda:np.array([1.,0.],dtype=np.float32))
+        monkeypatch.setattr(env.action_space,'sample',lambda:np.array([0.,0.],dtype=np.float32))
         model.learn(1024)
         replay=model.replay_buffer
         assert replay.dones[999,0]==1 and replay.timeouts[999,0]==1
         assert replay._get_samples(np.array([999])).dones.item()==0
-        assert replay.next_observations[999,0,6]==pytest.approx(100/130)
+        assert replay.next_observations[999,0,6]==pytest.approx(300/330)
         assert env.control_steps==24 and model._n_updates==0
     finally:
         env.close()
@@ -84,7 +84,7 @@ def test_stationary_evaluation_finishes_with_step_limit_results(tmp_path):
         def predict(self,obs,deterministic=True):
             self.calls+=1
             assert self.calls<=2000,'Evaluation ignored the episode step limit'
-            return np.array([1.,0.]),None
+            return np.array([0.,0.]),None
     model=StationaryPolicy()
     output=tmp_path/'evaluation'
     summary=evaluate_model(model,replace(EnvConfig(),max_episode_steps=1000),output,initial_states=[[0,3,math.pi/2,0,0]]*2)
@@ -92,7 +92,7 @@ def test_stationary_evaluation_finishes_with_step_limit_results(tmp_path):
     assert model.calls==2000
     manifest=json.loads((output/'manifest.json').read_text())
     assert manifest['status']=='finished' and manifest['episode_step_limit']==1000
-    assert manifest['episode_time_limit']==100.
+    assert manifest['episode_time_limit']==300.
     rows=json.loads((output/'episodes.json').read_text())
     assert all(r['truncated'] and not r['terminated'] and r['control_steps']==1000 for r in rows)
     with (output/'trajectory_000.csv').open(newline='') as handle:
@@ -106,7 +106,7 @@ def test_training_keeps_collecting_after_episode_caps_and_reports_them(tmp_path,
     result=train_run('sac',tmp_path/'run',steps=32,seed=0,device='cpu',config=config)
     rows=[json.loads(row) for row in (tmp_path/'run'/'episodes.jsonl').read_text().splitlines()]
     assert result['actual_environment_steps']==32 and result['status']=='finished'
-    assert result['episode_step_limit']==3 and result['episode_time_limit']==pytest.approx(.3)
+    assert result['episode_step_limit']==3 and result['episode_time_limit']==pytest.approx(.9)
     assert len(rows)==10 and all(r['termination_reason']=='step_limit' and r['truncated'] for r in rows)
     assert result['unfinished_episode']['control_steps']==2
     assert 'step_limit=100.0%' in capsys.readouterr().out

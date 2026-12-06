@@ -7,7 +7,7 @@ from .env import ParkingEnv
 
 
 def main():
-    parser=argparse.ArgumentParser(description='Two-dimensional reverse parking with SAC/PPO')
+    parser=argparse.ArgumentParser(description='Two-dimensional bidirectional parking with SAC/PPO')
     sub=parser.add_subparsers(dest='command',required=True)
     for name in ('check-env','train','evaluate'):
         p=sub.add_parser(name)

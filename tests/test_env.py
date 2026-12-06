@@ -45,9 +45,9 @@ def test_seed_and_numerical_observation_are_reproducible():
 def test_control_step_advances_clock_without_wall_clock_wait():
     env = ParkingEnv()
     env.reset(options={'state':[0,3,math.pi/2,0,0]})
-    _, _, done, truncated, info = env.step([1,0])
+    _, _, done, truncated, info = env.step([0,0])
     np.testing.assert_allclose(info['vehicle_state'], [0,3,math.pi/2,0,0])
-    assert info['sim_time'] == pytest.approx(.1)
+    assert info['sim_time'] == pytest.approx(.3)
     assert not done and not truncated
 
 
@@ -57,7 +57,7 @@ def test_world_exit_is_terminal_at_fixed_step_end_without_clipping_position():
     obs, reward, done, truncated, info = env.step(np.zeros(2))
     assert done and not truncated and reward < -50
     assert info['termination_reason'] == 'scene_out_of_bounds'
-    assert info['sim_time'] == pytest.approx(.1)
+    assert info['sim_time'] == pytest.approx(.3)
     assert info['vehicle_state'][0] < -9.2
     assert info['world_violation_m'] > 0
     assert env.observation_space.contains(obs)
@@ -70,14 +70,14 @@ def test_collision_is_terminal_at_fixed_step_end():
     env.reset(options={'state':[2.8,3.02,math.pi/2,-1,0]})
     _, _, done, _, info = env.step(np.zeros(2))
     assert done and info['termination_reason'] == 'collision'
-    assert info['sim_time'] == pytest.approx(.1)
+    assert info['sim_time'] == pytest.approx(.3)
 
 
 def test_success_requires_five_consecutive_stopped_steps():
     env = ParkingEnv()
     env.reset(options={'state':[0,-1.4,math.pi/2,0,0]})
     for i in range(5):
-        obs, reward, done, _, info = env.step([1,0])
+        obs, reward, done, _, info = env.step([0,0])
         assert done is (i == 4)
         assert obs[7] == pytest.approx((i+1)/5)
     assert reward > 90 and info['is_success']
@@ -90,7 +90,7 @@ def test_relaxed_default_angles_allow_a_covered_car_to_finish_after_five_steps()
         env.reset(options={'state':[0,-1.4,math.pi/2+math.radians(6),0,.1]})
         assert env.scene.target.covers(footprint(env.vehicle_state,env.config))
         for i in range(5):
-            obs,_,done,truncated,info=env.step([1,0])
+            obs,_,done,truncated,info=env.step([0,0])
             assert not truncated and done is (i==4)
             assert obs[7]==pytest.approx((i+1)/5)
         assert info['termination_reason']=='success'
@@ -105,7 +105,7 @@ def test_relaxed_angles_still_reject_errors_above_the_new_thresholds(x,heading_e
         env.reset(options={'state':[x,-1.4,math.pi/2+math.radians(heading_error_deg),0,steering]})
         assert env.scene.target.covers(footprint(env.vehicle_state,env.config))
         for _ in range(5):
-            obs,_,done,_,info=env.step([1,0])
+            obs,_,done,_,info=env.step([0,0])
             assert not done and not info['is_success'] and obs[7]==0
     finally:
         env.close()
@@ -119,7 +119,7 @@ def test_goal_uses_the_parking_region_instead_of_the_ideal_car_outline():
         ideal=footprint([0,-1.4,math.pi/2,0,0],env.config)
         assert not ideal.covers(body) and env.scene.target.covers(body)
         for _ in range(5):
-            _,_,_,_,info=env.step([1,0])
+            _,_,_,_,info=env.step([0,0])
         assert info['is_success']
     finally:
         env.close()
@@ -131,7 +131,7 @@ def test_relaxed_heading_does_not_allow_a_car_corner_outside_the_parking_region(
         env.reset(options={'state':[0,-1.4,math.pi/2+math.radians(9),0,0]})
         assert not env.scene.target.covers(footprint(env.vehicle_state,env.config))
         for _ in range(5):
-            obs,_,done,_,info=env.step([1,0])
+            obs,_,done,_,info=env.step([0,0])
             assert not done and not info['is_success'] and obs[7]==0
     finally:
         env.close()
@@ -141,10 +141,10 @@ def test_episode_continues_past_thirty_seconds_before_the_step_limit():
     env = ParkingEnv()
     env.reset(options={'state':[0,3,math.pi/2,0,0]})
     for _ in range(350):
-        obs, _, done, truncated, info = env.step([1,0])
+        obs, _, done, truncated, info = env.step([0,0])
         assert not done and not truncated
         assert info['termination_reason'] is None
-    assert info['sim_time'] == pytest.approx(35.)
+    assert info['sim_time'] == pytest.approx(105.)
     assert env.observation_space.contains(obs)
 
 
@@ -159,7 +159,7 @@ def test_clock_is_derived_from_unified_control_step_count():
     env.reset(options={'state':[-9.195,4,0,-1,0]})
     _, _, done, _, info = env.step([0,0])
     assert done and env.control_steps == 1
-    assert info['sim_time'] == .1
+    assert info['sim_time'] == pytest.approx(.3)
 
 
 def test_each_action_performs_one_rk4_update_and_one_geometry_check(monkeypatch):
@@ -178,7 +178,7 @@ def test_each_action_performs_one_rk4_update_and_one_geometry_check(monkeypatch)
     monkeypatch.setattr(environment_module,'integrate',integrate_once)
     monkeypatch.setattr(environment_module,'assess_state',assess_once)
     env.step([0,0])
-    assert updates==[.1]
+    assert updates==[.3]
     assert len(checks)==1
 
 
@@ -194,7 +194,7 @@ def test_elapsed_time_observation_starts_at_zero_and_increases():
     obs, _ = env.reset(options={'state':[0,3,math.pi/2,0,0]})
     assert obs[6] == 0
     obs, _, _, _, _ = env.step([0,0])
-    assert obs[6] == pytest.approx(.1/(30+.1))
+    assert obs[6] == pytest.approx(.3/(30+.3))
 
 
 def test_time_penalty_grows_as_the_episode_continues():
@@ -202,8 +202,8 @@ def test_time_penalty_grows_as_the_episode_continues():
     env.reset(options={'state':[0,3,math.pi/2,0,0]})
     _, _, _, _, first = env.step([0,0])
     _, _, _, _, second = env.step([0,0])
-    assert first['reward_terms']['time'] == pytest.approx(-.01005)
-    assert second['reward_terms']['time'] == pytest.approx(-.01015)
+    assert first['reward_terms']['time'] == pytest.approx(-.03045)
+    assert second['reward_terms']['time'] == pytest.approx(-.03135)
 
 
 @pytest.mark.parametrize('growth,expected_cost',[(0.,.02),(2.,.044375)])
@@ -238,7 +238,7 @@ def test_old_deadline_configuration_is_rejected_explicitly(tmp_path):
         load_config(path)
 
 
-@pytest.mark.parametrize('state', [[0,3,0,1,0], [2.8,1.4,math.pi/2,0,0], [0,3,0,0,float('nan')]])
+@pytest.mark.parametrize('state', [[0,3,0,1.3,0], [2.8,1.4,math.pi/2,0,0], [0,3,0,0,float('nan')]])
 def test_reset_rejects_invalid_physical_state(state):
     with pytest.raises(ValueError):
         ParkingEnv().reset(options={'state':state})
@@ -256,5 +256,5 @@ def test_still_off_goal_cannot_get_success_from_rear_axle_only():
     env = ParkingEnv()
     env.reset(options={'state':[0,-1.4,math.pi/2+.2,0,0]})
     for _ in range(5):
-        _, _, done, _, info = env.step([1,0])
+        _, _, done, _, info = env.step([0,0])
         assert not done and not info['is_success']

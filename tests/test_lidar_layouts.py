@@ -41,7 +41,7 @@ def test_relative_observation_invariant_to_rigid_world_transform():
     assert oa.shape == (26,)
     np.testing.assert_allclose(oa,ob,atol=1e-6)
     assert a.observation_space.contains(oa)
-    _,_,_,_,info=a.step([1,0])
+    _,_,_,_,info=a.step([0,0])
     assert set(info['reward_terms']) == {'shaping','time','terminal'}
 
 
@@ -54,7 +54,7 @@ def test_random_layouts_static_and_exactly_replayable():
         identifiers.add(info['layout_id'])
         assert assess_state(env.scene.goal_state,env.scene,env.config)[0] is None
         assert assess_state(env.vehicle_state,env.scene,env.config)[0] is None
-        env.step([1,0])
+        env.step([0,0])
         assert env.scene.to_dict() == snapshot['scene']
         restored,ri=env.reset(options={'scenario':snapshot})
         np.testing.assert_array_equal(obs,restored)
@@ -130,7 +130,7 @@ def test_heldout_layout_set_can_be_replayed_and_is_distinct_from_training_sample
         num_timesteps=0
         policy=torch.nn.Linear(1,1)
         def predict(self,obs,deterministic=True):
-            return np.array([1.,0.]),None
+            return np.array([0.,0.]),None
     result=evaluate_model(Idle(),cfg,tmp_path/'eval',scenarios=cases)
     assert result['termination_counts']=={'step_limit':5}
     saved=json.loads((tmp_path/'eval'/'scenarios.json').read_text())

@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-TASK_ID = 'static-lidar-v6'
+TASK_ID = 'bidirectional-lidar-v7'
 LIDAR_RAYS = 18
 
 
@@ -14,14 +14,14 @@ class EnvConfig:
     front: float = 3.6
     rear: float = .8
     width: float = 1.8
-    control_dt: float = .1
+    control_dt: float = .3
     max_episode_steps: int = 10000
     time_observation_scale: float = 30.
     time_penalty_initial: float = .1
     time_penalty_growth: float = .01
     time_penalty_max: float = 1.
     v_min: float = -1.2
-    v_max: float = 0.
+    v_max: float = 1.2
     steering_max: float = .6
     acceleration_max: float = 1.
     omega_max: float = .5
@@ -69,8 +69,9 @@ class EnvConfig:
             raise ValueError('Time penalty initial rate and growth must be finite and nonnegative')
         if self.time_penalty_max<self.time_penalty_initial:
             raise ValueError('Time penalty maximum must be at least its initial rate')
-        if not self.v_min < self.v_max == 0 or not 0 < self.gamma < 1:
-            raise ValueError('Require v_min < v_max == 0 (stationary reset) and 0 < gamma < 1')
+        if (not all(math.isfinite(value) for value in (self.v_min,self.v_max,self.gamma))
+                or not self.v_min < 0 < self.v_max or not 0 < self.gamma < 1):
+            raise ValueError('Require finite v_min < 0 < v_max and 0 < gamma < 1')
         if self.steering_max >= math.pi / 2:
             raise ValueError('Invalid steering bound')
         if self.hold_steps < 1 or self.max_episode_steps < 1:

@@ -1,1 +1,1 @@
-"""Constrained reverse-parking simulation and learning."""
+"""Constrained bidirectional parking simulation and learning."""

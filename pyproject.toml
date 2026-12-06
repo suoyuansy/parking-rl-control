@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "parking-rl-control"
 version = "0.2.0"
-description = "Two-dimensional reverse parking with SAC and PPO"
+description = "Two-dimensional bidirectional parking with SAC and PPO"
 requires-python = ">=3.11"
 dependencies = [
   "numpy>=1.26,<3", "gymnasium>=1.2,<2", "stable-baselines3>=2.7,<3",

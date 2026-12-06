@@ -135,7 +135,7 @@ class ParkingEnv(gym.Env):
         angle=goal[2]-z[2]
         self.lidar_scan=scan_lidar(z,self.scene,c)
         values=[(ct*dx+st*dy)/c.position_scale,(-st*dx+ct*dy)/c.position_scale,
-                math.sin(angle),math.cos(angle),z[3]/abs(c.v_min),z[4]/c.steering_max,
+                math.sin(angle),math.cos(angle),z[3]/(c.v_max if z[3]>=0 else abs(c.v_min)),z[4]/c.steering_max,
                 self.sim_time/(self.sim_time+c.time_observation_scale),self.hold_count/c.hold_steps,
                 *(self.lidar_scan.distances/c.lidar_range)]
         return np.clip(np.asarray(values,dtype=np.float32),self.observation_space.low,self.observation_space.high)

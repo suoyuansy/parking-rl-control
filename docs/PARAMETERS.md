@@ -1,6 +1,6 @@
 # 参数与配置手册
 
-更新日期：2026-12-06。当前任务：`static-lidar-v6`。默认横轴20 m、纵轴15 m。本文对应当前源码，不用于旧图像模型。
+更新日期：2026-12-06。当前任务：`bidirectional-lidar-v7`。默认横轴20 m、纵轴15 m。本文对应当前源码，不用于旧图像模型。
 
 ## 1. 配置来源与生效方式
 
@@ -24,14 +24,14 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | `front` | 3.6 | m | 后轴到车头长度；不是前悬 |
 | `rear` | 0.8 | m | 后轴到车尾长度；车长为front+rear |
 | `width` | 1.8 | m | 整车宽度，决定完整车身碰撞 |
-| `control_dt` | 0.1 | s | 每次新动作的一次RK4积分区间；同时改变控制频率 |
-| `max_episode_steps` | 10000 | 步 | 单回合截断上限；不等于整次训练--steps |
+| `control_dt` | 0.3 | s | 每次新动作的一次RK4积分区间；同时改变控制频率 |
+| `max_episode_steps` | 10000 | 步 | 单回合截断上限，默认3000仿真秒；不等于整次训练--steps |
 | `time_observation_scale` | 30 | s | 时间t/(t+scale)的归一化尺度，不是回合时限 |
 | `time_penalty_initial` | 0.1 | 奖励/s | 起始时间成本费率 |
 | `time_penalty_growth` | 0.01 | 奖励/s² | 时间成本费率增长斜率 |
 | `time_penalty_max` | 1 | 奖励/s | 时间成本最大费率；达到后累计成本仍增长 |
-| `v_min` | -1.2 | m/s | 最大倒车速度的负值 |
-| `v_max` | 0 | m/s | 必须为0，只允许倒车或静止 |
+| `v_min` | -1.2 | m/s | 最大倒车速度的负值，必须为有限负数 |
+| `v_max` | 1.2 | m/s | 最大前进速度，必须为有限正数 |
 | `steering_max` | 0.6 | rad | 前轮转角绝对值物理上限，不是成功阈值 |
 | `acceleration_max` | 1 | m/s² | 加速度绝对值上限 |
 | `omega_max` | 0.5 | rad/s | 前轮转角速度绝对值上限 |
@@ -54,10 +54,10 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | `heading_tolerance` | 0.1745329252 | rad | 成功车身航向误差上限，默认10° |
 | `speed_tolerance` | 0.05 | m/s | 成功停车速度绝对值上限 |
 | `steering_tolerance` | 0.15 | rad | 成功前轮回正误差上限，默认约8.59° |
-| `hold_steps` | 5 | 步 | 全部成功条件连续满足步数，中途不满足归零 |
+| `hold_steps` | 5 | 步 | 全部成功条件连续满足步数，默认1.5秒，中途不满足归零 |
 | `gamma` | 0.995 | 无 | 价值折扣，环境势函数与算法使用同一值 |
 
-所有角度使用弧度。除速度下界、世界中心和方向等有符号值外，尺寸、时间尺度与物理上限为有限正数，随机扰动和时间增长项可为0。回合步数和保持步数必须是正整数，不能用true代替。gamma在(0,1)，delta上限小于π/2。position_scale至少覆盖世界对角线，当前hypot(20,15)=25 m；增大场景也需相应检查这个尺度。
+所有角度使用弧度。除速度下界、世界中心和方向等有符号值外，尺寸、时间尺度与物理上限为有限正数，随机扰动和时间增长项可为0。回合步数和保持步数必须是正整数，不能用true代替。速度边界必须为有限数且v_min<0<v_max，静止状态位于区间内。gamma在(0,1)，delta上限小于π/2。position_scale至少覆盖世界对角线，当前hypot(20,15)=25 m；增大场景也需相应检查这个尺度。
 
 车位必须能容纳车身，邻车与目标不能相交，组合必须装入场景。配置中的数学范围合法不代表几何一定可构造；若1000次候选仍非法则报错，避免在不可行配置上静默训练。改变车辆尺寸会同时改变目标后轴与传感器中心的偏移(front−rear)/2。
 
@@ -74,7 +74,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | `--seed` | train | 0，训练随机种子 |
 | `--device` | train | auto；可显式cpu/cuda，当前小型MLP建议先测cpu |
 | `--render` | train | 开启现场窗口，未指定则不绘制 |
-| `--resume` | train | 当前v6检查点，恢复权重/优化器/步数到新目录 |
+| `--resume` | train | 当前v7检查点，恢复权重/优化器/步数到新目录 |
 | `--model` | evaluate | 必填，模型zip及同目录来源信息 |
 | `--episodes` | evaluate | 100，默认按20000+i种子生成测试案例 |
 | `--scenarios` | evaluate | 重放已有scenarios.json，使用其中全部案例，覆盖--episodes选例 |
@@ -92,7 +92,9 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | offset | ±0.6 | 2.0—4.2 | ±15° |
 | right/left | ±(3.1—3.8) | 4.7—5.3 | 右侧目标航向−90°、左侧+90°，另加±5° |
 
-三个候选分支各1/3，左右各半；拒绝非法整车初值后接受比例可能变化。初始V/delta为0，状态几何合法不等于已证明倒车可达。仅传`reset(options={'state':...})`固定居中布局；布局连同初值使用`scenario`重放。
+三个候选分支各1/3，左右各半；拒绝非法整车初值后接受比例可能变化。初始V/delta为0，状态几何合法不等于已证明可达。仅传`reset(options={'state':...})`固定居中布局；布局连同初值使用`scenario`重放。
+
+默认静止回正时q=[0,0]保持，q=[1,0]前进，q=[-1,0]倒车；边界处仍按可执行区间映射。正速度除以前进上限v_max，负速度除以abs(v_min)，允许两方向上限不同。
 
 观测顺序固定为目标车体相对位置2项、目标航向差sin/cos、当前V/delta、时间/保持计数、18束距离，共26项。没有历史加速度或历史转角速度，也没有图像。默认测距以5 m为最大量程和归一化分母，量程内未命中为1，射线0指向车头，逆时针每20°一束。车体前向/左向与初值表中的前向/右向要区分符号。
 
@@ -112,7 +114,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 
 真实终止后Phi_next=0；截断后Phi_next保留，SB3从实际末观测自举。改变gamma时保持环境与算法一致。原题的平滑性仍应通过控制曲线评估，删掉代价后程序不保证小车控制平滑。
 
-时间成本的增长率是费率增长，不是累计成本增长上限；默认90秒后费率固定1，每个0.1秒动作仍继续扣0.1。原地不动也有时间成本，但不保证策略一定避免缓行，需通过实际学习验证。
+时间成本的增长率是费率增长，不是累计成本增长上限；默认90秒后费率固定1，每个0.3秒动作仍继续扣0.3。原地不动也有时间成本，但不保证策略一定避免缓行，需通过实际学习验证。
 
 ## 6. 网络与算法超参数
 
@@ -159,7 +161,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | 训练同步评估 | 无，手动调用evaluate |
 | 测试种子 | 20000+i，同一固定布局上的不同小车初值，完整案例写scenarios.json |
 | 窗口频率 | 最多10 fps，不sleep等待真实仿真秒 |
-| 轨迹采样 | 每次完整0.1 s控制步，不做内部0.01 s采样 |
+| 轨迹采样 | 每次完整0.3 s控制步，不做内部0.01 s采样 |
 | world/target/邻车及目标 | Scene.to_dict/from_dict完整序列化 |
 | 训练终止/未完成回合 | episodes.jsonl与manifest分别保存 |
 

@@ -2,7 +2,7 @@
 
 智能控制课程自动泊车项目。使用 Python 建立二维静态泊车仿真，调用 Stable-Baselines3 的 SAC 和 PPO 学习加速度、前轮转角速度控制。当前版本使用 **26维数值观测与18束测距**，图像仅用于训练现场展示。
 
-当前任务：`static-lidar-v6`。固定居中场景与学习链路已实现；学习性能尚待正式训练和独立评估。旧图像模型不能直接续训，本地历史模型保持原样。
+当前任务：`bidirectional-lidar-v7`。0.3秒双向行驶、固定居中场景与学习链路已实现；学习性能尚待正式训练和独立评估。旧图像模型不能直接续训，本地历史模型保持原样。
 
 ## 1. 任务与范围
 
@@ -18,6 +18,7 @@
 | [PROGRESS.md](PROGRESS.md) | 最新验证证据、历史结果、待完成工作 |
 | [docs/PARAMETERS.md](docs/PARAMETERS.md) | 全部36个配置字段、命令选项、算法超参数及调整建议 |
 | [实施计划](docs/superpowers/2026-12-06-static-lidar-plan.md) | 数值测距改造与固定布局修订记录 |
+| [双向行驶实施计划](docs/superpowers/plans/2026-12-06-bidirectional-dt03.md) | 0.3秒步长、双向速度、验证和模型版本隔离 |
 | [旧版试运行报告](docs/experiments/PILOT_REPORT.md) | 历史图像任务的链路与失败记录，不代表当前策略效果 |
 
 ## 3. 场景与感知
@@ -36,13 +37,13 @@
 
 ## 4. 状态、动作与奖励
 
-车辆物理状态为 `[x,y,theta,V,delta]`，位置参考后轴中心；倒车速度为负。策略读入以下26维浮点向量：
+车辆物理状态为 `[x,y,theta,V,delta]`，位置参考后轴中心；V>0前进、V<0倒车，允许先制动至零再换向。策略读入以下26维浮点向量：
 
 | 索引 | 数值 | 处理 |
 |---|---|---|
 | 0、1 | 目标后轴相对位置 | 转到当前车体坐标系后除以25 m；前方为正x，左侧为正y |
 | 2、3 | 目标与当前车身的航向差 | sin、cos，避免角度环绕跳变 |
-| 4 | 当前车速 | V/1.2 |
+| 4 | 当前车速 | 正速度除以前进上限，负速度除以倒车上限绝对值；默认均为1.2 |
 | 5 | 当前前轮转角 | delta/0.6 |
 | 6 | 已用回合时间 | t/(t+30)，不是30秒截止 |
 | 7 | 成功保持计数 | hold_count/5 |
@@ -50,9 +51,11 @@
 
 不输入场景图、世界绝对坐标及历史加速度/转角速度。当前V和delta必须保留，因为它们决定下一步运动。相对量可减少对坐标位置的依赖；局部测距存在遮挡，不能据此保证任意地图泛化。
 
-策略输出 `q=[q_a,q_omega]∈[-1,1]^2`，分别映射到当前可执行的加速度与前轮转角速度区间，满足 `V∈[-1.2,0]` m/s、`|delta|≤0.6` rad、`|a|≤1` m/s²、`|omega|≤0.5` rad/s。边界处 `q=0` 表示可执行区间中点，未必是零输入；静止且前轮回正时 `q=[1,0]` 才保持不动。
+策略输出 `q=[q_a,q_omega]∈[-1,1]^2`，分别映射到当前可执行的加速度与前轮转角速度区间，满足 `V∈[-1.2,1.2]` m/s、`|delta|≤0.6` rad、`|a|≤1` m/s²、`|omega|≤0.5` rad/s。边界处 `q=0` 表示可执行区间中点，未必是零输入；静止且前轮回正时，`q=[0,0]`保持不动，`q=[1,0]`前进，`q=[-1,0]`倒车。
 
-每步执行一次0.1 s RK4更新，然后检查完整车身、计算奖励与下一观测；不等待现实0.1 s，不设0.01 s内部小步，也不需要多线程维护仿真时间。
+每步执行一次0.3 s RK4更新，然后检查完整车身、计算奖励与下一观测；不等待现实0.3 s，不设0.01 s内部小步，也不需要多线程维护仿真时间。
+
+允许前进为越过目标后的修正提供控制能力。此次未新增制动奖励，位置、航向、时间和终端奖惩沿用原定义；仍需重新训练验证停车效果。
 
 奖励仅保留三项：
 
@@ -64,7 +67,7 @@
 
 已删除控制幅度、控制变化代价，不对测距较短、障碍数量较多直接扣分，避免把正常靠近车位的动作统一判为不良行为。真实终止的后继势函数取0；步数截断保留实际后继势函数并正确自举。详细公式见[技术方案](TECHNICAL_PLAN.md)。
 
-成功必须同时满足：后轴位置误差≤0.15 m、航向误差≤10°、车速绝对值≤0.05 m/s、前轮转角绝对值≤0.15 rad、整车在目标大框内且无碰撞/越界，连续保持5步。每回合最多10000步，约1000仿真秒；成功和失败优先于步数截断。
+成功必须同时满足：后轴位置误差≤0.15 m、航向误差≤10°、车速绝对值≤0.05 m/s、前轮转角绝对值≤0.15 rad、整车在目标大框内且无碰撞/越界，连续保持5步（1.5仿真秒）。每回合最多10000步，约3000仿真秒；成功和失败优先于步数截断。
 
 ## 5. 安装与运行（Windows、VS Code、Conda）
 
@@ -143,7 +146,7 @@ parking-rl --help
 **第6步：启动带窗口的训练。**
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/sac-fixed5m-seed0-001
+parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/sac-bidir-dt03-seed0-001
 ```
 
 该命令从头训练当前数值策略。目录必须尚不存在，重复运行时修改编号。小型MLP可用CPU，若需要GPU将 `--device cpu` 改为 `--device cuda`；以本机实测吞吐决定设备，GPU不一定更快。预算300000只是初次正式实验的起点，不保证收敛。
@@ -165,26 +168,26 @@ parking-rl train --algorithm sac --config config/default.json --steps 300000 --s
 SAC的8次更新不是遍历整个回放池8遍；PPO的10个epoch是对当前1024条数据做10遍训练。策略按观测逐步选动作，采集块内权重不变，更新不重置回合。首次SAC更新发生在完成5024步后。`--steps` 为整次训练新增交互预算，跨回合累计；SAC按32步块完成，最多多31步，PPO按1024步rollout完成，最多多1023步。
 
 ```powershell
-parking-rl train --algorithm ppo --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/ppo-fixed5m-seed0-001
+parking-rl train --algorithm ppo --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/ppo-bidir-dt03-seed0-001
 ```
 
 每1000步输出进度、现实耗时、速度及最近最多100个完整回合的指标；每10000步保存检查点和latest。回合成功、碰撞、越界或截断后，在固定布局上重新采样小车初值。全局预算耗尽时仍未结束的回合单独记入manifest，不算完整回合或失败。训练中及训练结束后均不自动评估。
 
 ### 5.3 恢复与固定场景评估
 
-只恢复当前 `static-lidar-v6` 模型，使用新输出目录：
+只恢复当前 `bidirectional-lidar-v7` 模型，使用新输出目录：
 
 ```powershell
-parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume output/runs/sac-fixed5m-seed0-001/model.zip --output output/runs/sac-fixed5m-resumed-001
+parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume output/runs/sac-bidir-dt03-seed0-001/model.zip --output output/runs/sac-bidir-dt03-resumed-001
 ```
 
-恢复权重、优化器和累计步数，沿用来源配置；不恢复经验回放、完整随机数流或未完成场景。SAC重新预热来源配置中的5000步。已有v6检查点会保留其原来的布局与测距配置；要使用本次固定布局和5 m量程，请按当前default.json新建训练。旧v5及更早图像模型会在创建新输出目录前被拒绝，不改动历史文件。
+恢复权重、优化器和累计步数，沿用来源配置；不恢复经验回放、完整随机数流或未完成场景。SAC重新预热来源配置中的5000步。本版任务升为v7：旧v6及更早检查点在创建新输出前被拒绝，不能直接续训或用当前任务评估；旧模型和日志保留，请从当前default.json新建训练。
 
 独立评估使用确定性动作，默认按种子20000+i生成固定布局上的100个小车测试初值，保存完整布局及初始状态。要比较不同模型，显式重放同一个测试集合：
 
 ```powershell
-parking-rl evaluate --algorithm sac --model output/runs/sac-fixed5m-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-fixed5m-seed0-001
-parking-rl evaluate --algorithm ppo --model output/runs/ppo-fixed5m-seed0-001/model.zip --scenarios output/evaluation/sac-fixed5m-seed0-001/scenarios.json --output output/evaluation/ppo-fixed5m-seed0-001
+parking-rl evaluate --algorithm sac --model output/runs/sac-bidir-dt03-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-bidir-dt03-seed0-001
+parking-rl evaluate --algorithm ppo --model output/runs/ppo-bidir-dt03-seed0-001/model.zip --scenarios output/evaluation/sac-bidir-dt03-seed0-001/scenarios.json --output output/evaluation/ppo-bidir-dt03-seed0-001
 ```
 
 `--scenarios` 优先使用文件内全部案例，此时 `--episodes` 不参与选例。结果包含 `scenarios.json`、初值、逐步轨迹（含18束距离）、逐回合结果、汇总和首例图像。保存的场景还可通过Python接口 `reset(options={'scenario':case})` 重放；仅传 `state` 则使用居中基准场景。
@@ -213,7 +216,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 4. 根据失败轨迹调整单一因素，保存配置和模型身份，避免只看训练return。
 5. 垂直泊车验收后，扩展平行泊车并单独验证。
 
-当前训练固定布局上的不同起点；相对坐标与测距为后续扩展提供接口，是否适用于新布局必须另做独立测试。稀疏局部测距不能保证完整地图可观测，当前起点仅保证几何合法，不保证全部在仅倒车约束下可达。
+当前训练固定布局上的不同起点；相对坐标与测距为后续扩展提供接口，是否适用于新布局必须另做独立测试。稀疏局部测距不能保证完整地图可观测，当前起点仅保证几何合法，不保证全部在当前运动约束下可达。
 
 ## 7. 项目结构与代码文件说明
 
@@ -247,6 +250,7 @@ parking-rl-control/
 | `src/parking_rl/evaluation.py` | 完整固定测试场景、确定性评估、场景重放、轨迹及统计 |
 | `src/parking_rl/provenance.py` | 模型/策略哈希及检查点身份，关联配置与步数 |
 | `tests/test_dynamics_geometry.py` | 解析运动、倒车转向、动作可执行区间、车身和边界 |
+| `tests/test_bidirectional.py` | 双向起步、制动换向、越过目标后的前进修正、正负速度观测及边界 |
 | `tests/test_env.py` | 固定布局与随机初值采样、数值观测、时钟、奖励、成功和失败 |
 | `tests/test_lidar_layouts.py` | 首次命中、自身/车位排除、量程、刚体变换不变性、完整布局重放 |
 | `tests/test_episode_limits.py` | 精确10000步截断、终止优先、回放自举、评估有界 |
@@ -269,7 +273,7 @@ Conda环境由Conda管理，不放在项目内。运行产物按需写入被Git�
 
 ## 8. 结果边界与版本维护
 
-当前代码链路验证不等于已训练出成功策略。本版没有正式多种子学习结论，旧版54条构造轨迹与旧图像模型成绩不适用于当前20 × 15 m场景。碰撞按0.1秒步末检查，未做连续扫掠；薄障碍可能在两帧间穿过。奖励不提供严格安全或动作平滑保证。
+当前代码链路验证不等于已训练出成功策略。本版没有正式多种子学习结论，旧版54条构造轨迹与旧图像模型成绩不适用于当前20 × 15 m场景。碰撞按0.3秒步末检查，未做连续扫掠；薄障碍可能在两帧间穿过。最大速度下单步位移可达0.36 m，步末检查不能排除帧间穿过薄障碍。奖励不提供严格安全或动作平滑保证。
 
 总体设计变化同步更新技术方案，具体执行与证据写入进度文档。提交源码与文档，模型和批量输出保留本地。
 
