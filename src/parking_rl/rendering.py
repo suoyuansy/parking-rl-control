@@ -1,58 +1,69 @@
-"""Geometry-derived policy images; human overlays never enter observations."""
+"""Human-only scene drawing. No raster image enters the learning policy."""
 import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from .geometry import footprint
+from .sensors import scan_lidar
 
 
-def gray_image(state, scene, config, width=None, height=None):
-    width, height = width or config.image_width, height or config.image_height
-    image = Image.new('L', (width,height), 65)
-    draw = ImageDraw.Draw(image)
-    xmin,ymin,xmax,ymax = scene.world.bounds
-
+def display_frame(state,scene,config,info,trajectory):
+    size,margin=900,24
+    xmin,ymin,xmax,ymax=scene.world.bounds
+    scale=(size-2*margin)/(xmax-xmin)
+    map_height=round((ymax-ymin)*scale+2*margin)
+    canvas=Image.new('RGB',(size,map_height+140),'white')
+    draw=ImageDraw.Draw(canvas)
     def point(x,y):
-        return ((x-xmin)/(xmax-xmin)*(width-1), (ymax-y)/(ymax-ymin)*(height-1))
-
-    def polygon(poly, fill=None, outline=None):
-        draw.polygon([point(x,y) for x,y in poly.exterior.coords], fill=fill, outline=outline)
-
-    parts = getattr(scene.drivable, 'geoms', [scene.drivable])
-    for part in parts:
-        polygon(part,235)
+        return (margin+(x-xmin)*scale,margin+(ymax-y)*scale)
+    def polygon(poly,fill=None,outline=None,width=2):
+        vertices=[point(x,y) for x,y in poly.exterior.coords]
+        draw.polygon(vertices,fill=fill)
+        if outline is not None:
+            draw.line(vertices,fill=outline,width=width)
+    polygon(scene.world,fill=(240,243,244),outline=(45,55,65))
     if scene.target is not None:
-        polygon(scene.target,185)
-        goal = np.array([config.goal_x,config.goal_y,config.goal_heading,0,0])
-        polygon(footprint(goal,config),outline=130)
-        gx,gy = point(config.goal_x,config.goal_y)
-        hx,hy = point(config.goal_x+math.cos(config.goal_heading),config.goal_y+math.sin(config.goal_heading))
-        draw.line([(gx,gy),(hx,hy)],fill=130,width=2)
+        polygon(scene.target,fill=(218,237,224),outline=(64,135,91))
+        polygon(footprint(scene.goal_state,config),outline=(110,163,126))
+    scan=scan_lidar(state,scene,config)
+    # Dashed sensor range circle; the viewport clips parts beyond the scene.
+    for start in np.arange(0,2*math.pi,math.pi/36):
+        angles=np.linspace(start,start+math.pi/72,4)
+        points=[point(*(scan.origin+config.lidar_range*np.array([math.cos(a),math.sin(a)]))) for a in angles]
+        draw.line(points,fill=(165,180,192),width=1)
     for obstacle in scene.obstacles:
-        polygon(obstacle,25)
-    polygon(footprint(state,config),110)
-    x,y,theta = state[:3]
-    front = config.front-.35
-    nose = [(x+front*math.cos(theta)-s*config.width*.35*math.sin(theta),
-             y+front*math.sin(theta)+s*config.width*.35*math.cos(theta)) for s in (-1,1)]
-    draw.line([point(*p) for p in nose],fill=245,width=max(1,width//300))
-    px,py = point(x,y)
-    draw.ellipse((px-1,py-1,px+1,py+1),fill=250)
-    return np.asarray(image,dtype=np.uint8).copy()
-
-
-def display_frame(state, scene, config, info, trajectory):
-    image = Image.fromarray(gray_image(state,scene,config,960,640)).convert('RGB')
-    canvas = Image.new('RGB',(960,752),'white')
-    canvas.paste(image)
-    draw = ImageDraw.Draw(canvas)
-    xmin,ymin,xmax,ymax = scene.world.bounds
-    points = [((x-xmin)/(xmax-xmin)*959,(ymax-y)/(ymax-ymin)*639) for x,y in trajectory]
+        polygon(obstacle,fill=(44,49,54),outline=(20,24,28))
+    origin=point(*scan.origin)
+    for endpoint,kind in zip(scan.endpoints,scan.hit_types):
+        color={'obstacle':(217,104,37),'boundary':(111,83,173),'none':(139,158,171)}[kind]
+        p=point(*endpoint)
+        draw.line([origin,p],fill=color,width=1)
+        if kind=='none':
+            draw.ellipse((p[0]-3,p[1]-3,p[0]+3,p[1]+3),outline=color,width=1)
+        else:
+            draw.ellipse((p[0]-4,p[1]-4,p[0]+4,p[1]+4),fill=color)
+    points=[point(x,y) for x,y in trajectory]
     if len(points)>1:
-        draw.line(points,fill=(180,50,40),width=2)
-    font = ImageFont.load_default(size=19)
-    lines = [f"{info.get('mode','check')} | episode={info.get('episode_id',0)} | t={info.get('sim_time',0):.2f}s | reason={info.get('termination_reason') or 'running'}",
-             f"v={state[3]:.3f} m/s  delta={state[4]:.3f} rad  a={info.get('physical_action',[0,0])[0]:.3f}  omega={info.get('physical_action',[0,0])[1]:.3f}",
-             f"reward={info.get('reward',0):.3f}  return={info.get('episode_return',0):.3f}  position_error={info.get('position_error_m',0):.3f}m | q: close viewer"]
+        draw.line(points,fill=(180,54,54),width=2)
+    polygon(footprint(state,config),fill=(65,135,175),outline=(24,72,108))
+    x,y,theta=state[:3]
+    nose=[point(x+(config.front-.3)*math.cos(theta)-side*config.width*.35*math.sin(theta),
+                y+(config.front-.3)*math.sin(theta)+side*config.width*.35*math.cos(theta)) for side in (-1,1)]
+    draw.line(nose,fill='white',width=3)
+    draw.ellipse((origin[0]-4,origin[1]-4,origin[0]+4,origin[1]+4),fill=(250,229,90))
+    goal=scene.goal_state
+    gp=point(*goal[:2])
+    hp=point(goal[0]+math.cos(goal[2]),goal[1]+math.sin(goal[2]))
+    draw.line([gp,hp],fill=(50,120,70),width=3)
+    # Keep all sensor primitives inside the map viewport.
+    draw.rectangle((0,map_height,size,map_height+140),fill='white')
+    font=ImageFont.load_default(size=17)
+    control=info.get('physical_action',[0,0])
+    lines=[
+        f"{info.get('mode','check')} | episode={info.get('episode_id',0)} | steps={info.get('control_steps',0)} | reason={info.get('termination_reason') or 'running'}",
+        f"v={state[3]:.3f} m/s | steering={state[4]:.3f} rad | a={control[0]:.3f} | omega={control[1]:.3f}",
+        f"reward={info.get('reward',0):.3f} | return={info.get('episode_return',0):.3f} | goal error={info.get('position_error_m',0):.3f} m",
+        f"18 rays / range={config.lidar_range:g} m | orange: obstacle | purple: boundary | hollow: no hit",
+        f"layout={scene.layout_id} | dashed: sensing range | blue: ego | green: target | q: close viewer"]
     for i,line in enumerate(lines):
-        draw.text((12,650+i*31),line,font=font,fill='black')
+        draw.text((16,map_height+8+25*i),line,font=font,fill=(28,37,43))
     return np.asarray(canvas).copy()

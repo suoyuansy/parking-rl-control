@@ -18,7 +18,6 @@ from .provenance import file_sha256, save_checkpoint
 
 def _settings(algorithm,config):
     common={'gamma':config.gamma,'learning_rate':3e-4,'policy_kwargs':{
-        'features_extractor_kwargs':{'cnn_output_dim':128},
         'net_arch':[128,128]}}
     if algorithm=='sac':
         return {**common,'batch_size':128,'buffer_size':50000,
@@ -32,7 +31,7 @@ def _settings(algorithm,config):
 def build_model(algorithm,env,seed=0,device='auto'):
     torch.set_num_threads(2)
     settings=_settings(algorithm,env.unwrapped.config)
-    return {'sac':SAC,'ppo':PPO}[algorithm]('MultiInputPolicy',env,seed=seed,device=device,verbose=0,**settings)
+    return {'sac':SAC,'ppo':PPO}[algorithm]('MlpPolicy',env,seed=seed,device=device,verbose=0,**settings)
 
 
 class RunCallback(BaseCallback):
@@ -81,7 +80,7 @@ class RunCallback(BaseCallback):
             return
         reasons=Counter(row['termination_reason'] for row in self.recent_episodes)
         mean=lambda key:float(np.mean([row[key] for row in self.recent_episodes]))
-        out_of_bounds=reasons['scene_out_of_bounds']+reasons['road_out_of_bounds']
+        out_of_bounds=reasons['scene_out_of_bounds']
         print(f'TRAIN STATS | recent_episodes={count} | return_mean={mean("episode_return"):.3f}'
               f' | success={reasons["success"]/count:.1%} | collision={reasons["collision"]/count:.1%}'
               f' | out_of_bounds={out_of_bounds/count:.1%}'
@@ -100,7 +99,7 @@ class RunCallback(BaseCallback):
                 row={key:info.get(key) for key in ('termination_reason','sim_time','episode_return',
                                                   'position_error_m','heading_error_rad','max_state_violation',
                                                   'world_violation_m','max_speed_violation_mps','max_steering_violation_rad',
-                                                  'collision','scene_out_of_bounds','road_out_of_bounds',
+                                                  'collision','scene_out_of_bounds','layout_id','start_region','scenario',
                                                   'control_steps','terminated','truncated')}
                 row['environment_steps']=self.num_timesteps
                 self.completed_episodes+=1
@@ -157,7 +156,8 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
               'source_dirty':bool(dirty.stdout.strip()),'status':'running',
               'episode_step_limit':config.max_episode_steps,
               'episode_time_limit':config.max_episode_steps*config.control_dt,
-              'evaluation_mode':'manual',
+              'evaluation_mode':'manual','policy_type':'MlpPolicy','observation_schema':'relative-goal-8+lidar-18',
+              'layout_sampling':'per_episode_static_randomization' if config.randomize_layout else 'centered_fixed',
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
     env=ParkingEnv(config,render_mode='human' if render else None)
     env.mode_label='train'
@@ -201,7 +201,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
         if hasattr(env,'vehicle_state') and not env._done:
             manifest['unfinished_episode']={'sim_time':env.sim_time,
                 'control_steps':env.control_steps,'vehicle_state':env.vehicle_state.tolist(),
-                'episode_return':env.episode_return}
+                'episode_return':env.episode_return,'scenario':env.scenario_snapshot()}
         manifest['elapsed_seconds']=time.perf_counter()-started
         (output/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
         callback.report_progress(manifest['status'])

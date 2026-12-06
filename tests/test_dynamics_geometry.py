@@ -74,23 +74,23 @@ def test_front_outside_world_fails_even_with_rear_axle_inside():
 
 
 def test_crossing_edges_are_collision_without_contained_corners():
-    scene = Scene(box(-5,-5,5,5), box(-5,-5,5,5), (box(-.3,-2,.3,2),))
+    scene = Scene(box(-5,-5,5,5), (box(-.3,-2,.3,2),))
     assert assess_polygon(box(-2,-.3,2,.3), scene)[0] == 'collision'
 
 
-def test_nonconvex_road_rejects_edge_crossing_outside():
+def test_full_polygon_check_rejects_edge_crossing_in_a_nonconvex_world():
     road = box(0,0,3,1).union(box(0,0,1,3))
-    scene = Scene(box(-1,-1,4,4), road, ())
+    scene = Scene(road, ())
     diamond = Polygon([(0,1),(1,0),(2,1),(1,2)])
-    assert assess_polygon(diamond, scene)[0] == 'road_out_of_bounds'
+    assert assess_polygon(diamond, scene)[0] == 'scene_out_of_bounds'
 
 
 def test_goal_and_initial_car_are_geometrically_legal():
-    for state in [[4.5,8.5,0,0,0], [0,1.4,math.pi/2,0,0]]:
+    for state in [[3.3,4.3,0,0,0], [0,-1.4,math.pi/2,0,0]]:
         assert assess_state(np.array(state), Scene.vertical(), EnvConfig())[0] is None
 
 
-@pytest.mark.parametrize('changes',[{'v_max':-.1},{'goal_x':float('nan')},{'image_width':96.5}])
+@pytest.mark.parametrize('changes',[{'v_max':-.1},{'goal_center_x':float('nan')},{'randomize_layout':1}])
 def test_config_rejects_values_incompatible_with_reset_or_geometry(changes):
     with pytest.raises(ValueError):
         replace(EnvConfig(),**changes)

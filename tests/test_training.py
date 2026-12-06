@@ -20,7 +20,7 @@ def small_training_settings(monkeypatch):
     original_settings=training._settings
     def settings(algorithm,config):
         values=original_settings(algorithm,config)
-        values['policy_kwargs']={'features_extractor_kwargs':{'cnn_output_dim':32},'net_arch':[32]}
+        values['policy_kwargs']={'net_arch':[32]}
         values['batch_size']=8
         if algorithm=='sac':
             # Production 32/8 scheduling has its own real-learning tests.
@@ -90,7 +90,7 @@ def test_training_run_refuses_to_overwrite_and_records_real_metrics(tmp_path):
 def test_evaluation_uses_explicit_initial_states_and_saves_each_episode(tmp_path):
     env=ParkingEnv()
     model=build_model('ppo',env,seed=0)
-    initial=[[0,1.4,np.pi/2,0,0]]
+    initial=[[0,-1.4,np.pi/2,0,0]]
     output=tmp_path/'evaluation'
     result=evaluate_model(model,EnvConfig(),output,initial_states=initial)
     assert result['episodes']==1
@@ -180,7 +180,7 @@ def test_progress_uses_last_100_completed_episodes_and_preserves_partial_progres
 def test_global_training_budget_preserves_an_unfinished_episode(tmp_path,capsys,monkeypatch,algorithm,requested_steps):
     original_reset=ParkingEnv.reset
     def reset_at_safe_start(self,*,seed=None,options=None):
-        return original_reset(self,seed=seed,options={'state':[0,8,np.pi/2,0,0]})
+        return original_reset(self,seed=seed,options={'state':[0,3,np.pi/2,0,0]})
     monkeypatch.setattr(ParkingEnv,'reset',reset_at_safe_start)
     result=train_run(algorithm,tmp_path/'run',steps=requested_steps,
                      device='cpu')
@@ -209,7 +209,7 @@ def test_evaluation_preserves_partial_results_on_interrupt_before_the_step_limit
                 raise KeyboardInterrupt
             return np.array([1.,0.]),None
     model=InterruptedPolicy()
-    states=([[0,1.4,np.pi/2,0,0]] if complete_first else [])+[[0,8,np.pi/2,0,0]]
+    states=([[0,-1.4,np.pi/2,0,0]] if complete_first else [])+[[0,3,np.pi/2,0,0]]
     output=tmp_path/'evaluation'
     with pytest.raises(KeyboardInterrupt):
         evaluate_model(model,replace(EnvConfig(),max_episode_steps=2000),output,initial_states=states)
@@ -229,19 +229,19 @@ def test_evaluation_does_not_overwrite_partial_results(tmp_path):
     (tmp_path/'trajectory_000.csv').write_text('previous evidence',encoding='utf-8')
     model=build_model('ppo',ParkingEnv())
     with pytest.raises(FileExistsError):
-        evaluate_model(model,EnvConfig(),tmp_path,initial_states=[[0,1.4,np.pi/2,0,0]])
+        evaluate_model(model,EnvConfig(),tmp_path,initial_states=[[0,-1.4,np.pi/2,0,0]])
 
 
 def test_evaluation_reserves_new_directory_even_when_existing_one_is_empty(tmp_path):
     model=build_model('ppo',ParkingEnv())
     with pytest.raises(FileExistsError):
-        evaluate_model(model,EnvConfig(),tmp_path,initial_states=[[0,1.4,np.pi/2,0,0]])
+        evaluate_model(model,EnvConfig(),tmp_path,initial_states=[[0,-1.4,np.pi/2,0,0]])
 
 
 def test_evaluation_preserves_provenance_and_geometric_violation(tmp_path):
     output=tmp_path/'evaluation'
     model=build_model('ppo',ParkingEnv())
-    summary=evaluate_model(model,EnvConfig(),output,initial_states=[[-8.145,8,0,-1,0]])
+    summary=evaluate_model(model,EnvConfig(),output,initial_states=[[-9.145,4,0,-1,0]])
     rows=json.loads((output/'episodes.json').read_text())
     manifest=json.loads((output/'manifest.json').read_text())
     assert rows[0]['world_violation_m']>0
@@ -335,7 +335,7 @@ def test_real_sac_collection_continues_past_the_former_validation_boundary(tmp_p
     monkeypatch.setattr(training,'evaluate_model',unexpected_evaluation,raising=False)
     monkeypatch.setattr('parking_rl.evaluation.evaluate_model',unexpected_evaluation)
     result=train_run('sac',tmp_path/'run',steps=10001,device='cpu',
-                     config=replace(EnvConfig(),image_width=36,image_height=36))
+                     config=replace(EnvConfig()))
     assert result['status']=='finished' and result['actual_environment_steps']==10001
     assert result['evaluation_mode']=='manual'
     assert (tmp_path/'run'/'model.zip').is_file()
@@ -345,16 +345,18 @@ def test_real_sac_collection_continues_past_the_former_validation_boundary(tmp_p
     assert 'TRAIN FINISHED' in output and 'VALIDATION START' not in output
 
 
-def test_fixed_evaluation_initial_states_cover_the_merged_domain():
+def test_fixed_evaluation_initial_states_are_reproducible_on_the_centered_scene():
     first=np.asarray(make_initial_states(EnvConfig(),episodes=90))
     second=np.asarray(make_initial_states(EnvConfig(),episodes=90))
     np.testing.assert_array_equal(first,second)
     assert first.shape==(90,5)
-    assert np.min(first[:,1])<4.5 and np.max(first[:,1])>=8.5
-    assert np.min(first[:,0])<=-4.2 and np.max(first[:,0])>=4.2
+    assert np.min(first[:,0])<-3 and np.max(first[:,0])>3
+    env=ParkingEnv()
+    for state in first:
+        env.reset(options={'state':state})
 
 
-@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2','vertical-fixedstep-v3','vertical-feasible-v4'])
+@pytest.mark.parametrize('old_task_id',[None,'vertical-unlimited-v2','vertical-fixedstep-v3','vertical-feasible-v4','vertical-stepcap-v5'])
 def test_legacy_task_checkpoint_is_rejected_before_creating_output(tmp_path,old_task_id):
     source=tmp_path/'source'
     train_run('ppo',source,steps=8)

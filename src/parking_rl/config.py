@@ -4,7 +4,8 @@ import json
 import math
 from pathlib import Path
 
-TASK_ID = 'vertical-stepcap-v5'
+TASK_ID = 'static-lidar-v6'
+LIDAR_RAYS = 18
 
 
 @dataclass(frozen=True)
@@ -24,33 +25,47 @@ class EnvConfig:
     steering_max: float = .6
     acceleration_max: float = 1.
     omega_max: float = .5
-    goal_x: float = 0.
-    goal_y: float = 1.4
+    goal_center_x: float = 0.
+    goal_center_y: float = 0.
     goal_heading: float = math.pi / 2
+    scene_width: float = 20.
+    scene_height: float = 15.
+    target_width: float = 2.8
+    target_depth: float = 5.8
+    neighbor_spacing: float = 2.8
+    randomize_layout: bool = True
+    layout_translation: float = .6
+    layout_rotation: float = math.pi / 6
+    neighbor_position_jitter: float = .15
+    neighbor_heading_jitter: float = math.pi / 60
+    lidar_range: float = 10.
+    position_scale: float = 25.
     position_tolerance: float = .15
     heading_tolerance: float = math.pi / 18
     speed_tolerance: float = .05
     steering_tolerance: float = .15
     hold_steps: int = 5
-    image_width: int = 144
-    image_height: int = 96
     gamma: float = .995
 
     def __post_init__(self):
-        for key in ('hold_steps','max_episode_steps','image_width','image_height'):
+        for key in ('hold_steps','max_episode_steps'):
             if not isinstance(getattr(self,key),int) or isinstance(getattr(self,key),bool):
                 raise ValueError(f'{key} must be an integer')
-        if not all(math.isfinite(getattr(self,key)) for key in ('goal_x','goal_y','goal_heading')):
+        if not isinstance(self.randomize_layout,bool):
+            raise ValueError('randomize_layout must be a boolean')
+        if not all(math.isfinite(getattr(self,key)) for key in ('goal_center_x','goal_center_y','goal_heading')):
             raise ValueError('Goal coordinates and heading must be finite')
         positive = ('wheelbase','front','rear','width','control_dt',
                     'time_observation_scale','time_penalty_max',
                     'steering_max','acceleration_max','omega_max',
                     'position_tolerance','heading_tolerance','speed_tolerance',
-                    'steering_tolerance')
+                    'steering_tolerance','scene_width','scene_height','target_width','target_depth',
+                    'neighbor_spacing','lidar_range','position_scale')
         if any(not math.isfinite(getattr(self, k)) or getattr(self, k) <= 0 for k in positive):
             raise ValueError('Geometric, timing and bound parameters must be finite and positive')
         if any(not math.isfinite(getattr(self,key)) or getattr(self,key)<0
-               for key in ('time_penalty_initial','time_penalty_growth')):
+               for key in ('time_penalty_initial','time_penalty_growth','layout_translation',
+                           'layout_rotation','neighbor_position_jitter','neighbor_heading_jitter')):
             raise ValueError('Time penalty initial rate and growth must be finite and nonnegative')
         if self.time_penalty_max<self.time_penalty_initial:
             raise ValueError('Time penalty maximum must be at least its initial rate')
@@ -58,8 +73,12 @@ class EnvConfig:
             raise ValueError('Require v_min < v_max == 0 (stationary reset) and 0 < gamma < 1')
         if self.steering_max >= math.pi / 2:
             raise ValueError('Invalid steering bound')
-        if self.hold_steps < 1 or self.max_episode_steps < 1 or min(self.image_width,self.image_height) < 36:
-            raise ValueError('Invalid holding interval or CNN image size')
+        if self.hold_steps < 1 or self.max_episode_steps < 1:
+            raise ValueError('Invalid holding interval or episode step limit')
+        if self.position_scale < math.hypot(self.scene_width,self.scene_height):
+            raise ValueError('position_scale must cover the scene diagonal')
+        if self.target_width < self.width or self.target_depth < self.front+self.rear:
+            raise ValueError('Target must fit the vehicle')
 
     def to_dict(self):
         return asdict(self)
@@ -74,4 +93,6 @@ def load_config(path=None):
         raise ValueError('The max_time field has been removed; use max_episode_steps')
     if 'integration_dt' in data:
         raise ValueError('The integration_dt field has been removed; use the unified control_dt time step')
+    if set(data)&{'goal_x','goal_y','image_width','image_height'}:
+        raise ValueError('Legacy image-task configuration; use goal_center_x/goal_center_y and numerical observations')
     return EnvConfig(**data)

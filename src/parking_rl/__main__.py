@@ -25,6 +25,7 @@ def main():
     evaluate.add_argument('--algorithm',choices=['sac','ppo'],required=True)
     evaluate.add_argument('--output',type=Path,required=True)
     evaluate.add_argument('--episodes',type=int,default=100)
+    evaluate.add_argument('--scenarios',type=Path,help='Replay an existing scenarios.json for identical layout comparisons')
     evaluate.add_argument('--allow-config-change',action='store_true',help='Explicitly label an evaluation with altered physical configuration')
     args=parser.parse_args()
     config=None if args.command=='train' and args.resume and args.config is None else load_config(args.config)
@@ -61,7 +62,8 @@ def main():
                    'checkpoint_config':None if expected_config is None else expected_config.to_dict()}
         model={'sac':SAC,'ppo':PPO}[args.algorithm].load(args.model,device='auto')
         try:
-            print(json.dumps(evaluate_model(model,config,args.output,episodes=args.episodes,model_reference=reference),indent=2))
+            print(json.dumps(evaluate_model(model,config,args.output,episodes=args.episodes,model_reference=reference,
+                                             scenarios=None if args.scenarios is None else json.loads(args.scenarios.read_text(encoding='utf-8'))),indent=2))
         except KeyboardInterrupt:
             print('EVALUATION INTERRUPTED | partial results saved; unfinished episode is not a task failure',flush=True)
             raise SystemExit(130)

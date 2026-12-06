@@ -8,7 +8,7 @@ from parking_rl.training import build_model
 
 
 def test_sac_collects_32_steps_with_fixed_weights_then_trains_8_rounds():
-    env=ParkingEnv(replace(EnvConfig(),image_width=36,image_height=36))
+    env=ParkingEnv()
     try:
         model=build_model('sac',env,seed=3,device='cpu')
         assert model.learning_starts==5000 and model.batch_size==128
@@ -34,7 +34,7 @@ def test_sac_collects_32_steps_with_fixed_weights_then_trains_8_rounds():
 
 
 def test_sac_default_warmup_updates_only_after_a_completed_block_beyond_5000_steps():
-    env=ParkingEnv(replace(EnvConfig(),image_width=36,image_height=36))
+    env=ParkingEnv()
     try:
         model=build_model('sac',env,seed=3,device='cpu')
         model.learn(4992)

@@ -4,10 +4,11 @@ from gymnasium import spaces
 import math
 import time
 import numpy as np
-from .config import EnvConfig
+from .config import EnvConfig, LIDAR_RAYS
 from .dynamics import integrate, physical_action
 from .geometry import Scene, footprint, assess_state
-from .rendering import gray_image, display_frame
+from .rendering import display_frame
+from .sensors import scan_lidar
 
 
 class ParkingEnv(gym.Env):
@@ -21,9 +22,9 @@ class ParkingEnv(gym.Env):
         self.scene = Scene.vertical(c)
         self.render_mode = render_mode
         self.action_space = spaces.Box(-1.,1.,shape=(2,),dtype=np.float32)
-        self.observation_space = spaces.Dict({
-            'image': spaces.Box(0,255,shape=(1,c.image_height,c.image_width),dtype=np.uint8),
-            'state': spaces.Box(np.array([-1,-1,-1,-1,0,0],dtype=np.float32),np.ones(6,dtype=np.float32))})
+        self.observation_space = spaces.Box(
+            np.array([-1,-1,-1,-1,-1,-1,0,0]+[0]*LIDAR_RAYS,dtype=np.float32),
+            np.ones(8+LIDAR_RAYS,dtype=np.float32))
         self._done = True
         self._viewer_created = False
         self._viewer_closed = False
@@ -33,25 +34,58 @@ class ParkingEnv(gym.Env):
         self.mode_label = 'check'
 
     def _sample(self):
-        """Mix the three initial-state regions equally; split aisle starts by side."""
-        rng = self.np_random
-        region = rng.integers(3)
+        """Sample legal candidates in the goal frame; rejection checks the whole body."""
+        rng=self.np_random
+        goal=np.asarray(self.scene.goal_state)
+        theta=goal[2]
+        forward=np.array([math.cos(theta),math.sin(theta)])
+        right=np.array([math.sin(theta),-math.cos(theta)])
+        region=int(rng.integers(3))
         if region==0:
-            return np.array([rng.uniform(-.15,.15),rng.uniform(3.5,5.5),rng.uniform(85,95)*math.pi/180,0,0])
-        if region==1:
-            return np.array([rng.uniform(-.5,.5),rng.uniform(4.5,7),rng.uniform(75,105)*math.pi/180,0,0])
-        z = np.array([rng.uniform(4.2,4.8),rng.uniform(8.5,9.3),rng.uniform(-5,5)*math.pi/180,0,0])
-        if rng.random()<.5:
-            z[0],z[2] = -z[0],math.pi-z[2]
-        return z
+            lateral,along=rng.uniform(-.15,.15),rng.uniform(.6,3.6)
+            heading=theta+rng.uniform(-math.pi/36,math.pi/36)
+            self.start_region='near'
+        elif region==1:
+            lateral,along=rng.uniform(-.6,.6),rng.uniform(2.,4.2)
+            heading=theta+rng.uniform(-math.pi/12,math.pi/12)
+            self.start_region='offset'
+        else:
+            side=1 if rng.random()<.5 else -1
+            lateral,along=side*rng.uniform(3.1,3.8),rng.uniform(4.7,5.3)
+            heading=theta-side*math.pi/2+rng.uniform(-math.pi/36,math.pi/36)
+            self.start_region='right' if side==1 else 'left'
+        return np.r_[goal[:2]+lateral*right+along*forward,heading,0.,0.]
+
+    def scenario_snapshot(self):
+        return {'scene':self.scene.to_dict(),'initial_state':self._initial_state.tolist(),
+                'start_region':self.start_region,'layout_id':self.scene.layout_id}
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         opts = options or {}
-        unknown = set(opts)-{'state'}
+        unknown = set(opts)-{'state','scene','scenario'}
         if unknown:
             raise ValueError(f'Unknown reset options: {", ".join(sorted(unknown))}')
+        replay_region=None
+        if 'scenario' in opts:
+            if len(opts)!=1:
+                raise ValueError('scenario cannot be combined with state or scene')
+            snapshot=opts['scenario']
+            replay_region=snapshot.get('start_region','explicit')
+            opts={'scene':snapshot['scene'],'state':snapshot['initial_state']}
         explicit = 'state' in opts
+        if 'scene' in opts:
+            self.scene=Scene.from_dict(opts['scene'])
+            if 'scenario' in (options or {}) and snapshot.get('layout_id')!=self.scene.layout_id:
+                raise ValueError('Scenario layout_id does not match the serialized geometry')
+        else:
+            rng=self.np_random if self.config.randomize_layout and not explicit else None
+            self.scene=Scene.vertical(self.config,rng)
+        if (self.scene.target is None or
+            not self.scene.target.covers(footprint(self.scene.goal_state,self.config)) or
+            assess_state(self.scene.goal_state,self.scene,self.config)[0] is not None):
+            raise ValueError('Scene goal must fit its target and be collision-free inside the world')
+        self.start_region=replay_region or 'explicit'
         for _ in range(1000):
             z = np.asarray(opts['state'] if explicit else self._sample(),dtype=np.float64)
             valid = z.shape==(5,) and np.all(np.isfinite(z))
@@ -67,11 +101,11 @@ class ParkingEnv(gym.Env):
         else:
             raise ValueError('Could not sample a valid initial state')
         self.vehicle_state = z.copy()
+        self._initial_state = z.copy()
         self.episode_id += 1
         self.sim_time = 0.
         self.control_steps = 0
         self.hold_count = 0
-        self.previous_control = np.zeros(2)
         self.episode_return = 0.
         self.min_clearance = geometry['obstacle_clearance_m']
         self.max_violation = 0.
@@ -79,25 +113,32 @@ class ParkingEnv(gym.Env):
         self.max_steering_violation = 0.
         self.trajectory = [z[:2].copy()]
         self._done = False
+        observation=self._observation()
         self.last_info = self._info(None,geometry,np.zeros(2),{},0.)
-        return self._observation(),self.last_info.copy()
+        return observation,self.last_info.copy()
 
     def _errors(self):
-        z,c = self.vehicle_state,self.config
-        angle = math.atan2(math.sin(z[2]-c.goal_heading),math.cos(z[2]-c.goal_heading))
-        return math.hypot(z[0]-c.goal_x,z[1]-c.goal_y),angle
+        z,goal = self.vehicle_state,self.scene.goal_state
+        angle = math.atan2(math.sin(z[2]-goal[2]),math.cos(z[2]-goal[2]))
+        return math.hypot(z[0]-goal[0],z[1]-goal[1]),angle
 
     def _potential(self):
         distance,angle = self._errors()
         return -(min(distance/10,2)+.5*(1-math.cos(angle)))
 
     def _observation(self):
-        c = self.config
-        scalars = np.array([self.vehicle_state[3]/abs(c.v_min),self.vehicle_state[4]/c.steering_max,
-                           self.previous_control[0]/c.acceleration_max,self.previous_control[1]/c.omega_max,
-                           self.sim_time/(self.sim_time+c.time_observation_scale),
-                           self.hold_count/c.hold_steps],dtype=np.float32)
-        return {'image':gray_image(self.vehicle_state,self.scene,c)[None], 'state':scalars}
+        c=self.config
+        z=self.vehicle_state
+        goal=self.scene.goal_state
+        dx,dy=np.asarray(goal[:2])-z[:2]
+        ct,st=math.cos(z[2]),math.sin(z[2])
+        angle=goal[2]-z[2]
+        self.lidar_scan=scan_lidar(z,self.scene,c)
+        values=[(ct*dx+st*dy)/c.position_scale,(-st*dx+ct*dy)/c.position_scale,
+                math.sin(angle),math.cos(angle),z[3]/abs(c.v_min),z[4]/c.steering_max,
+                self.sim_time/(self.sim_time+c.time_observation_scale),self.hold_count/c.hold_steps,
+                *(self.lidar_scan.distances/c.lidar_range)]
+        return np.clip(np.asarray(values,dtype=np.float32),self.observation_space.low,self.observation_space.high)
 
     def _time_penalty(self,start,end):
         """Integrate a linearly growing cost rate, capped in strength, not duration."""
@@ -121,7 +162,10 @@ class ParkingEnv(gym.Env):
                 'min_obstacle_clearance_m':self.min_clearance,'max_state_violation':self.max_violation,
                 'max_speed_violation_mps':self.max_speed_violation,
                 'max_steering_violation_rad':self.max_steering_violation,
-                'mode':self.mode_label,'episode_id':self.episode_id}
+                'mode':self.mode_label,'episode_id':self.episode_id,
+                'layout_id':self.scene.layout_id,'start_region':self.start_region,
+                'lidar_distances_m':self.lidar_scan.distances.copy(),
+                **({'scenario':self.scenario_snapshot()} if reason is not None else {})}
 
     def step(self,action):
         if self._done:
@@ -135,7 +179,9 @@ class ParkingEnv(gym.Env):
         self.control_steps += 1
         self.sim_time = self.control_steps*c.control_dt
         reason,geometry = assess_state(self.vehicle_state,self.scene,c)
-        self.min_clearance = min(self.min_clearance,geometry['obstacle_clearance_m'])
+        clearance=geometry['obstacle_clearance_m']
+        if clearance is not None:
+            self.min_clearance=clearance if self.min_clearance is None else min(self.min_clearance,clearance)
         v,delta = self.vehicle_state[3:]
         violation = max(c.v_min-v,v-c.v_max,abs(delta)-c.steering_max,0.)
         self.max_violation = max(self.max_violation,float(violation))
@@ -154,20 +200,17 @@ class ParkingEnv(gym.Env):
         if truncated:
             reason = 'step_limit'
         self._done = terminated or truncated
-        scale = np.array([c.acceleration_max,c.omega_max])
         terms = {'shaping':10*(c.gamma*(0. if terminated else self._potential())-before),
                  'time':self._time_penalty(start_time,self.sim_time),
-                 'effort':-.02*float(np.sum((control/scale)**2))*elapsed,
-                 'smoothness':-.02*float(np.sum(((control-self.previous_control)/scale)**2)),
                  'terminal':100. if reason=='success' else (-100. if terminated else 0.)}
         reward = float(sum(terms.values()))
-        self.previous_control = control
         self.episode_return += reward
         self.trajectory.append(self.vehicle_state[:2].copy())
+        observation=self._observation()
         self.last_info = self._info(reason,geometry,control,terms,reward)
         if self._done and self.render_mode=='human' and not self._viewer_closed:
             self._pending_terminal_frame=display_frame(self.vehicle_state,self.scene,c,self.last_info,self.trajectory)
-        return self._observation(),reward,terminated,truncated,self.last_info.copy()
+        return observation,reward,terminated,truncated,self.last_info.copy()
 
     def render(self):
         if self.render_mode is None or not hasattr(self,'vehicle_state'):

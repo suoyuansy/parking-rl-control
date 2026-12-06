@@ -1,5 +1,6 @@
 """Independent, deterministic policy evaluation."""
 from collections import Counter
+from dataclasses import replace
 import csv
 from datetime import datetime, timezone
 import json
@@ -9,31 +10,57 @@ import numpy as np
 from PIL import Image
 from .env import ParkingEnv
 from .provenance import policy_sha256
-from .config import TASK_ID
+from .config import TASK_ID, LIDAR_RAYS
+
+
+def make_scenarios(config,episodes=100,seed_base=20000):
+    """Generate a repeatable held-out set containing both geometry and initial pose."""
+    if episodes<1:
+        raise ValueError('Evaluation requires at least one scenario')
+    env=ParkingEnv(config)
+    cases=[]
+    try:
+        for i in range(episodes):
+            env.reset(seed=seed_base+i)
+            cases.append(env.scenario_snapshot())
+    finally:
+        env.close()
+    return cases
 
 
 def make_initial_states(config,episodes=100,seed_base=20000):
-    env = ParkingEnv(config)
-    states = []
-    for i in range(episodes):
-        _,info = env.reset(seed=seed_base+i)
-        states.append(info['vehicle_state'].tolist())
-    env.close()
-    return states
+    """Utility for explicit-state tests on the centered scene, not layout evaluation."""
+    return [case['initial_state'] for case in make_scenarios(replace(config,randomize_layout=False),episodes,seed_base)]
 
 
-def evaluate_model(model,config,output,initial_states=None,episodes=100,model_reference=None):
-    output = Path(output)
+def evaluate_model(model,config,output,initial_states=None,episodes=100,model_reference=None,scenarios=None):
+    output=Path(output)
     output.mkdir(parents=True,exist_ok=False)
-    states = initial_states if initial_states is not None else make_initial_states(config,episodes)
-    if len(states)==0:
-        raise ValueError('Evaluation requires at least one initial state')
+    if initial_states is not None and scenarios is not None:
+        raise ValueError('Use either scenarios or explicit centered-scene initial_states')
+    if initial_states is not None:
+        cases=[]
+        builder=ParkingEnv(config)
+        try:
+            for state in initial_states:
+                builder.reset(options={'state':state})
+                cases.append(builder.scenario_snapshot())
+        finally:
+            builder.close()
+    else:
+        cases=scenarios if scenarios is not None else make_scenarios(config,episodes)
+    if len(cases)==0:
+        raise ValueError('Evaluation requires at least one scenario')
+    states=[case['initial_state'] for case in cases]
+    (output/'scenarios.json').write_text(json.dumps(cases,indent=2),encoding='utf-8')
     (output/'initial_states.json').write_text(json.dumps(states,indent=2),encoding='utf-8')
     provenance={'task_id':TASK_ID,'kind':'deterministic_evaluation','created_utc':datetime.now(timezone.utc).isoformat(),
                 'algorithm_class':type(model).__name__,'policy_sha256':policy_sha256(model),
                 'model_environment_steps':model.num_timesteps,'effective_config':config.to_dict(),
                 'model_reference':model_reference or {'kind':'in_memory_model'},
-                'status':'running','episode_step_limit':config.max_episode_steps,
+                'status':'running','scenario_source':'explicit_states' if initial_states is not None else ('replayed_scenarios' if scenarios is not None else 'heldout_seed_20000_plus_index'),
+                'unique_layouts':len({case['layout_id'] for case in cases}),
+                'episode_step_limit':config.max_episode_steps,
                 'episode_time_limit':config.max_episode_steps*config.control_dt,'requested_episodes':len(states)}
     (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     env = ParkingEnv(config,render_mode='rgb_array')
@@ -42,25 +69,30 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     active_episode=None
     prediction_seconds=0.
     predictions=0
-    flags=['collision','scene_out_of_bounds','road_out_of_bounds']
-    reward_fields=['shaping','time','effort','smoothness','terminal']
+    flags=['collision','scene_out_of_bounds']
+    reward_fields=['shaping','time','terminal']
     fields=['step','time','x','y','theta','v','delta','q_a','q_omega','a','omega','reward','reason',
             'world_violation_m','speed_violation_mps','steering_violation_rad',*flags,'terminated','truncated',
-            *['reward_'+key for key in reward_fields]]
+            *['reward_'+key for key in reward_fields],'layout_id',*['lidar_'+str(i)+'_m' for i in range(LIDAR_RAYS)]]
     print(f'EVAL START | episodes={len(states)} | episode_step_limit={config.max_episode_steps}'
           f' | episode_time_limit={config.max_episode_steps*config.control_dt:g}s | Ctrl+C interrupts evaluation',flush=True)
     try:
-        for i,state in enumerate(states):
-            obs,info=env.reset(options={'state':state})
+        for i,(state,case) in enumerate(zip(states,cases)):
+            obs,info=env.reset(options={'scenario':case})
             active_episode=i
             if i==0:
                 Image.fromarray(env.render()).save(output/'first_initial.png')
             total_variation=0.
             previous=np.zeros(2)
             with (output/f'trajectory_{i:03}.csv').open('w',encoding='utf-8',newline='') as handle:
-                writer=csv.writer(handle)
-                writer.writerow(fields)
-                writer.writerow([0,0,*state,0,0,0,0,0,'',0,0,0,False,False,False,False,False,0,0,0,0,0])
+                writer=csv.DictWriter(handle,fieldnames=fields)
+                writer.writeheader()
+                initial={key:0 for key in fields}
+                initial.update(dict(zip(['x','y','theta','v','delta'],state)))
+                initial.update({'reason':'','terminated':False,'truncated':False,'layout_id':case['layout_id'],
+                                **{key:False for key in flags},
+                                **{'lidar_'+str(k)+'_m':v for k,v in enumerate(info['lidar_distances_m'])}})
+                writer.writerow(initial)
                 done=False
                 step=0
                 while not done:
@@ -74,16 +106,25 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
                     control=info['physical_action']
                     total_variation+=float(np.sum(np.abs(control-previous)))
                     previous=control
-                    writer.writerow([step,info['sim_time'],*info['vehicle_state'],*action,*control,reward,info['termination_reason'] or '',
-                                     info['world_violation_m'],info['max_speed_violation_mps'],info['max_steering_violation_rad'],
-                                     *[info[key] for key in flags],terminated,truncated,
-                                     *[info['reward_terms'][key] for key in reward_fields]])
+                    row=dict(zip(['x','y','theta','v','delta'],info['vehicle_state']))
+                    row.update(dict(zip(['q_a','q_omega'],action)))
+                    row.update(dict(zip(['a','omega'],control)))
+                    row.update({'step':step,'time':info['sim_time'],'reward':reward,
+                                'reason':info['termination_reason'] or '',
+                                'world_violation_m':info['world_violation_m'],
+                                'speed_violation_mps':info['max_speed_violation_mps'],
+                                'steering_violation_rad':info['max_steering_violation_rad'],
+                                **{key:info[key] for key in flags},'terminated':terminated,'truncated':truncated,
+                                **{'reward_'+key:info['reward_terms'][key] for key in reward_fields},
+                                'layout_id':info['layout_id'],
+                                **{'lidar_'+str(k)+'_m':v for k,v in enumerate(info['lidar_distances_m'])}})
+                    writer.writerow(row)
                     if step%1000==0:
                         handle.flush()
                         print(f'EVAL PROGRESS | episode={i+1}/{len(states)} | steps={step}'
                               f' | sim_time={info["sim_time"]:.2f}s | v={info["vehicle_state"][3]:.3f}m/s'
                               f' | position_error={info["position_error_m"]:.3f}m',flush=True)
-            results.append({'episode':i,'initial_state':list(state),'is_success':info['is_success'],
+            results.append({'episode':i,'layout_id':case['layout_id'],'initial_state':list(state),'is_success':info['is_success'],
                             'control_steps':info['control_steps'],'terminated':terminated,'truncated':truncated,
                             'reason':info['termination_reason'],'sim_time':info['sim_time'],
                             'return':info['episode_return'],'position_error_m':info['position_error_m'],
@@ -124,7 +165,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
         if active_episode is not None:
             provenance['unfinished_episode']={'episode':active_episode,'sim_time':env.sim_time,
                 'control_steps':env.control_steps,'vehicle_state':env.vehicle_state.tolist(),
-                'episode_return':env.episode_return}
+                'episode_return':env.episode_return,'scenario':env.scenario_snapshot()}
         (output/'episodes.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
         (output/'manifest.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
         env.close()
