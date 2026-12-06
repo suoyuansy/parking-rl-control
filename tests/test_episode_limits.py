@@ -15,7 +15,7 @@ from parking_rl.training import build_model, train_run
 def test_default_episode_truncates_exactly_on_step_10000_and_requires_reset():
     env=ParkingEnv()
     try:
-        env.reset(options={'state':[0,3,math.pi/2,0,0]})
+        env.reset(options={'state':[0,-1.6,math.pi/2,0,0]})
         for _ in range(9999):
             _,_,terminated,truncated,_=env.step([0,0])
             assert not terminated and not truncated
@@ -28,7 +28,7 @@ def test_default_episode_truncates_exactly_on_step_10000_and_requires_reset():
         assert info['reward_terms']['shaping']==pytest.approx(.022)
         with pytest.raises(RuntimeError):
             env.step([0,0])
-        env.reset(options={'state':[0,3,math.pi/2,0,0]})
+        env.reset(options={'state':[0,-1.6,math.pi/2,0,0]})
         assert env.control_steps==0
         assert env.step([0,0])[3] is False
     finally:
@@ -37,8 +37,8 @@ def test_default_episode_truncates_exactly_on_step_10000_and_requires_reset():
 
 @pytest.mark.parametrize('kind',['success','collision','scene_out_of_bounds'])
 def test_real_terminal_outcomes_take_priority_on_the_last_allowed_step(kind):
-    states={'success':[0,-1.4,math.pi/2,0,0],
-            'collision':[2.8,3.02,math.pi/2,-1,0],
+    states={'success':[0,-6.,math.pi/2,0,0],
+            'collision':[2.8,-1.58,math.pi/2,-1,0],
             'scene_out_of_bounds':[-9.195,4,0,-1,0]}
     env=ParkingEnv(replace(EnvConfig(),max_episode_steps=1000))
     try:
@@ -87,7 +87,7 @@ def test_stationary_evaluation_finishes_with_step_limit_results(tmp_path):
             return np.array([0.,0.]),None
     model=StationaryPolicy()
     output=tmp_path/'evaluation'
-    summary=evaluate_model(model,replace(EnvConfig(),max_episode_steps=1000),output,initial_states=[[0,3,math.pi/2,0,0]]*2)
+    summary=evaluate_model(model,replace(EnvConfig(),max_episode_steps=1000),output,initial_states=[[0,-1.6,math.pi/2,0,0]]*2)
     assert summary['termination_counts']=={'step_limit':2} and summary['success_rate']==0.
     assert model.calls==2000
     manifest=json.loads((output/'manifest.json').read_text())

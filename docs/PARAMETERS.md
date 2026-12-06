@@ -14,7 +14,7 @@ parking-rl check-env --config config/experiment.json
 parking-rl train --algorithm sac --config config/experiment.json --steps 300000 --device cpu --render --output output/runs/sac-experiment-001
 ```
 
-先在VS Code修改副本，再运行。源码参数或配置仅影响下一次启动，已运行进程不自动更新。每次实验使用新的输出目录。
+先在VS Code修改副本，再运行。源码参数或配置仅影响下一次启动，已运行进程不自动更新。每次实验使用新的输出目录。旧v7居中运行的保存配置仍为goal_center_y=0；本次新默认为-4.6，恢复不会自动迁移旧布局。
 
 ## 2. 环境参数完整表
 
@@ -36,14 +36,14 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | `acceleration_max` | 1 | m/s² | 加速度绝对值上限 |
 | `omega_max` | 0.5 | rad/s | 前轮转角速度绝对值上限 |
 | `goal_center_x` | 0 | m | 基准目标车位几何中心x，不是目标后轴 |
-| `goal_center_y` | 0 | m | 基准目标车位几何中心y，不是目标后轴 |
+| `goal_center_y` | -4.6 | m | 基准目标车位几何中心y，不是目标后轴 |
 | `goal_heading` | 1.570796327 | rad | 目标车头航向；基准π/2即朝上 |
 | `scene_width` | 20 | m | 世界横轴宽度，x范围±width/2 |
 | `scene_height` | 15 | m | 世界纵轴高度，y范围±height/2 |
 | `target_width` | 2.8 | m | 车位横向宽度，决定整车入位区域 |
 | `target_depth` | 5.8 | m | 车位沿目标车头方向的长度 |
 | `neighbor_spacing` | 2.8 | m | 基准邻车车身中心相对目标中心的左右间距 |
-| `randomize_layout` | false | bool | 默认固定居中布局，跨回合不改变；true仅用于可选扩展 |
+| `randomize_layout` | false | bool | 默认底部固定布局，跨回合不改变；true仅用于可选扩展 |
 | `layout_translation` | 0.6 | m | 可选随机布局的各轴平移范围，默认不启用 |
 | `layout_rotation` | 0.5235987756 | rad | 可选随机布局的整体航向扰动，±30°，默认不启用 |
 | `neighbor_position_jitter` | 0.15 | m | 可选邻车位置扰动，默认不启用 |
@@ -92,7 +92,7 @@ parking-rl train --algorithm sac --config config/experiment.json --steps 300000 
 | offset | ±0.6 | 2.0—4.2 | ±15° |
 | right/left | ±(3.1—3.8) | 4.7—5.3 | 右侧目标航向−90°、左侧+90°，另加±5° |
 
-三个候选分支各1/3，左右各半；拒绝非法整车初值后接受比例可能变化。初始V/delta为0，状态几何合法不等于已证明可达。仅传`reset(options={'state':...})`固定居中布局；布局连同初值使用`scenario`重放。
+三个候选分支各1/3，左右各半；拒绝非法整车初值后接受比例可能变化。初始V/delta为0，状态几何合法不等于已证明可达。仅传`reset(options={'state':...})`底部固定布局；布局连同初值使用`scenario`重放。
 
 默认静止回正时q=[0,0]保持，q=[1,0]前进，q=[-1,0]倒车；边界处仍按可执行区间映射。正速度除以前进上限v_max，负速度除以abs(v_min)，允许两方向上限不同。
 

@@ -15,7 +15,7 @@
   "acceleration_max": 1.0,
   "omega_max": 0.5,
   "goal_center_x": 0.0,
-  "goal_center_y": 0.0,
+  "goal_center_y": -4.6,
   "goal_heading": 1.5707963267948966,
   "scene_width": 20.0,
   "scene_height": 15.0,

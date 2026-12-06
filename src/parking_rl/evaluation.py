@@ -29,7 +29,7 @@ def make_scenarios(config,episodes=100,seed_base=20000):
 
 
 def make_initial_states(config,episodes=100,seed_base=20000):
-    """Utility for explicit-state tests on the centered scene, not layout evaluation."""
+    """Utility for explicit-state tests on the configured fixed scene."""
     return [case['initial_state'] for case in make_scenarios(replace(config,randomize_layout=False),episodes,seed_base)]
 
 
@@ -37,7 +37,7 @@ def evaluate_model(model,config,output,initial_states=None,episodes=100,model_re
     output=Path(output)
     output.mkdir(parents=True,exist_ok=False)
     if initial_states is not None and scenarios is not None:
-        raise ValueError('Use either scenarios or explicit centered-scene initial_states')
+        raise ValueError('Use either scenarios or explicit fixed-scene initial_states')
     if initial_states is not None:
         cases=[]
         builder=ParkingEnv(config)

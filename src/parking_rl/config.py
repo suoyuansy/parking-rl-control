@@ -26,7 +26,7 @@ class EnvConfig:
     acceleration_max: float = 1.
     omega_max: float = .5
     goal_center_x: float = 0.
-    goal_center_y: float = 0.
+    goal_center_y: float = -4.6
     goal_heading: float = math.pi / 2
     scene_width: float = 20.
     scene_height: float = 15.

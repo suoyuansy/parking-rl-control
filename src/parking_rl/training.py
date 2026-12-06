@@ -157,7 +157,7 @@ def train_run(algorithm,output,steps=300000,seed=0,config=None,render=False,devi
               'episode_step_limit':config.max_episode_steps,
               'episode_time_limit':config.max_episode_steps*config.control_dt,
               'evaluation_mode':'manual','policy_type':'MlpPolicy','observation_schema':'relative-goal-8+lidar-18',
-              'layout_sampling':'per_episode_static_randomization' if config.randomize_layout else 'centered_fixed',
+              'layout_sampling':'per_episode_static_randomization' if config.randomize_layout else 'configured_fixed',
               'versions':{name:importlib.metadata.version(name) for name in ['torch','numpy','gymnasium','stable-baselines3','shapely','pillow','opencv-python']}}
     env=ParkingEnv(config,render_mode='human' if render else None)
     env.mode_label='train'

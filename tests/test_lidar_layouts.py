@@ -9,12 +9,14 @@ from parking_rl.geometry import Scene, assess_state
 from parking_rl.sensors import scan_lidar
 
 
-def test_centered_geometry_and_lidar_ignore_target_and_ego():
+def test_bottom_geometry_and_lidar_ignore_target_and_ego():
     cfg = EnvConfig(randomize_layout=False)
     scene = Scene.vertical(cfg)
-    np.testing.assert_allclose(scene.goal_state, [0,-1.4,math.pi/2,0,0],atol=1e-12)
+    np.testing.assert_allclose(scene.goal_state, [0,-6.,math.pi/2,0,0],atol=1e-12)
     assert scene.world.bounds == (-10.,-7.5,10.,7.5)
-    assert scene.target.centroid.distance(box(-1,-1,1,1).centroid) < 1e-9
+    np.testing.assert_allclose(scene.target.centroid.coords[0],[0,-4.6],atol=1e-12)
+    assert abs(scene.target.bounds[1]-scene.world.bounds[1])<1e-9
+    np.testing.assert_allclose([o.centroid.y for o in scene.obstacles],[-4.6,-4.6],atol=1e-12)
     scan = scan_lidar(scene.goal_state, scene, cfg)
     assert len(scan.distances) == 18
     assert scan.distances[0] == 5.  # no hit within the new 5 m sensing range
@@ -65,7 +67,7 @@ def test_random_layouts_static_and_exactly_replayable():
 
 def test_rectangular_world_has_no_old_non_drivable_regions():
     env=ParkingEnv(EnvConfig(randomize_layout=False))
-    _,info=env.reset(options={'state':[0,-5,0,0,0]})
+    _,info=env.reset(options={'state':[0,-.4,0,0,0]})
     assert not info['scene_out_of_bounds']
     assert 'road_out_of_bounds' not in info
     # The wider horizontal axis admits a body that would leave a 15 m square.
@@ -111,7 +113,7 @@ def test_collinear_edge_and_exact_range_hit_are_not_lost():
 def test_terminal_body_collision_does_not_depend_on_sparse_rays():
     cfg=EnvConfig(randomize_layout=False)
     env=ParkingEnv(cfg)
-    env.reset(options={'state':[2.8,3.02,math.pi/2,-1,0]})
+    env.reset(options={'state':[2.8,-1.58,math.pi/2,-1,0]})
     _,_,terminated,truncated,info=env.step([0,0])
     assert terminated and not truncated and info['termination_reason']=='collision'
 

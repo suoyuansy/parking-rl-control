@@ -2,11 +2,11 @@
 
 智能控制课程自动泊车项目。使用 Python 建立二维静态泊车仿真，调用 Stable-Baselines3 的 SAC 和 PPO 学习加速度、前轮转角速度控制。当前版本使用 **26维数值观测与18束测距**，图像仅用于训练现场展示。
 
-当前任务：`bidirectional-lidar-v7`。0.3秒双向行驶、固定居中场景与学习链路已实现；学习性能尚待正式训练和独立评估。旧图像模型不能直接续训，本地历史模型保持原样。
+当前任务：`bidirectional-lidar-v7`。0.3秒双向行驶、底部固定场景与学习链路已实现；学习性能尚待正式训练和独立评估。旧图像模型不能直接续训，本地历史模型保持原样。
 
 ## 1. 任务与范围
 
-依据[课程原始任务](docs/assignment/20261118-《智能控制》课外作业.doc)，建立五状态车辆运动学、完整车身碰撞约束与连续控制策略。当前采用固定居中垂直泊车布局：目标车位、邻车位置与朝向在各回合保持一致，每回合只重新采样小车初始状态。
+依据[课程原始任务](docs/assignment/20261118-《智能控制》课外作业.doc)，建立五状态车辆运动学、完整车身碰撞约束与连续控制策略。当前采用底部固定垂直泊车布局：目标车位、邻车位置与朝向在各回合保持一致，每回合只重新采样小车初始状态。
 
 当前未覆盖动态交通、迷宫式全局寻路或任意起点的可达性保证。后续在垂直泊车验收后扩展平行泊车。原题提及平滑性，现按用户要求移除相关训练代价，仍记录控制变化用于最终报告。
 
@@ -19,6 +19,7 @@
 | [docs/PARAMETERS.md](docs/PARAMETERS.md) | 全部36个配置字段、命令选项、算法超参数及调整建议 |
 | [实施计划](docs/superpowers/2026-12-06-static-lidar-plan.md) | 数值测距改造与固定布局修订记录 |
 | [双向行驶实施计划](docs/superpowers/plans/2026-12-06-bidirectional-dt03.md) | 0.3秒步长、双向速度、验证和模型版本隔离 |
+| [底部布局与抖动诊断](docs/superpowers/plans/2026-12-06-bottom-layout.md) | 当前场景下移与速度振荡分析范围 |
 | [旧版试运行报告](docs/experiments/PILOT_REPORT.md) | 历史图像任务的链路与失败记录，不代表当前策略效果 |
 
 ## 3. 场景与感知
@@ -27,9 +28,9 @@
 
 场景为20 × 15 m长方形，坐标范围 `[-10,10] × [-7.5,7.5]`。除邻车实体外，内部均可行驶，已取消旧版T形道路及不可行驶区域。完整车身越过长方形边界即失败，位置不裁回边界。
 
-基准目标车位中心为(0,0)，尺寸2.8 × 5.8 m，车头朝上；两辆邻车车身中心为(-2.8,0)、(2.8,0)。车辆长4.4 m、宽1.8 m，后轴到车身中心偏移1.4 m，因此基准目标**后轴位置为(0,-1.4)**。绿色大框为成功判定区域，内部细框是理想车身参考，均不参与测距或碰撞；深色实体为邻车，蓝色半透明矩形为受控车，车身下方的红色轨迹仍可看见。
+基准目标车位中心为(0,-4.6)，尺寸2.8 × 5.8 m，车头朝上；两辆邻车车身中心为(-2.8,-4.6)、(2.8,-4.6)。车辆长4.4 m、宽1.8 m，后轴到车身中心偏移1.4 m，因此基准目标**后轴位置为(0,-6.0)**。车位下边缘位于y=-7.5，与仿真底部边界对齐；上方留作行驶区域。绿色大框为成功判定区域，内部细框是理想车身参考，均不参与测距或碰撞；深色实体为邻车，蓝色半透明矩形为受控车，车身下方的红色轨迹仍可看见。
 
-默认 `randomize_layout=false`：目标车位及邻车固定在上述居中位置，跨回合不平移、不旋转、不偏移；只有小车初始位姿重新采样。小车继续使用现有矩形外形、尺寸和五状态运动学。随机布局参数仅保留为可选扩展，默认不启用。
+默认 `randomize_layout=false`：目标车位及邻车固定在上述底部位置，跨回合不平移、不旋转、不偏移；只有小车初始位姿重新采样。小车继续使用现有矩形外形、尺寸和五状态运动学。随机布局参数仅保留为可选扩展，默认不启用。
 
 ![固定布局下的不同小车起点](docs/assets/static-layouts.png)
 
@@ -146,7 +147,7 @@ parking-rl --help
 **第6步：启动带窗口的训练。**
 
 ```powershell
-parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/sac-bidir-dt03-seed0-001
+parking-rl train --algorithm sac --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/sac-bidir-dt03-bottom-seed0-001
 ```
 
 该命令从头训练当前数值策略。目录必须尚不存在，重复运行时修改编号。小型MLP可用CPU，若需要GPU将 `--device cpu` 改为 `--device cuda`；以本机实测吞吐决定设备，GPU不一定更快。预算300000只是初次正式实验的起点，不保证收敛。
@@ -168,7 +169,7 @@ parking-rl train --algorithm sac --config config/default.json --steps 300000 --s
 SAC的8次更新不是遍历整个回放池8遍；PPO的10个epoch是对当前1024条数据做10遍训练。策略按观测逐步选动作，采集块内权重不变，更新不重置回合。首次SAC更新发生在完成5024步后。`--steps` 为整次训练新增交互预算，跨回合累计；SAC按32步块完成，最多多31步，PPO按1024步rollout完成，最多多1023步。
 
 ```powershell
-parking-rl train --algorithm ppo --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/ppo-bidir-dt03-seed0-001
+parking-rl train --algorithm ppo --config config/default.json --steps 300000 --seed 0 --device cpu --render --output output/runs/ppo-bidir-dt03-bottom-seed0-001
 ```
 
 每1000步输出进度、现实耗时、速度及最近最多100个完整回合的指标；每10000步保存检查点和latest。回合成功、碰撞、越界或截断后，在固定布局上重新采样小车初值。全局预算耗尽时仍未结束的回合单独记入manifest，不算完整回合或失败。训练中及训练结束后均不自动评估。
@@ -178,19 +179,19 @@ parking-rl train --algorithm ppo --config config/default.json --steps 300000 --s
 只恢复当前 `bidirectional-lidar-v7` 模型，使用新输出目录：
 
 ```powershell
-parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume output/runs/sac-bidir-dt03-seed0-001/model.zip --output output/runs/sac-bidir-dt03-resumed-001
+parking-rl train --algorithm sac --steps 300000 --device cpu --render --resume output/runs/sac-bidir-dt03-bottom-seed0-001/model.zip --output output/runs/sac-bidir-dt03-resumed-001
 ```
 
-恢复权重、优化器和累计步数，沿用来源配置；不恢复经验回放、完整随机数流或未完成场景。SAC重新预热来源配置中的5000步。本版任务升为v7：旧v6及更早检查点在创建新输出前被拒绝，不能直接续训或用当前任务评估；旧模型和日志保留，请从当前default.json新建训练。
+恢复权重、优化器和累计步数，沿用来源配置；不恢复经验回放、完整随机数流或未完成场景。SAC重新预热来源配置中的5000步。本版任务升为v7：旧v6及更早检查点在创建新输出前被拒绝，不能直接续训或用当前任务评估；旧模型和日志保留，请从当前default.json新建训练。此前v7居中模型恢复时仍沿用其保存的中心位置；本次底部设定请使用当前配置与新的输出目录。
 
 独立评估使用确定性动作，默认按种子20000+i生成固定布局上的100个小车测试初值，保存完整布局及初始状态。要比较不同模型，显式重放同一个测试集合：
 
 ```powershell
-parking-rl evaluate --algorithm sac --model output/runs/sac-bidir-dt03-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-bidir-dt03-seed0-001
-parking-rl evaluate --algorithm ppo --model output/runs/ppo-bidir-dt03-seed0-001/model.zip --scenarios output/evaluation/sac-bidir-dt03-seed0-001/scenarios.json --output output/evaluation/ppo-bidir-dt03-seed0-001
+parking-rl evaluate --algorithm sac --model output/runs/sac-bidir-dt03-bottom-seed0-001/model.zip --episodes 100 --output output/evaluation/sac-bidir-dt03-bottom-seed0-001
+parking-rl evaluate --algorithm ppo --model output/runs/ppo-bidir-dt03-bottom-seed0-001/model.zip --scenarios output/evaluation/sac-bidir-dt03-bottom-seed0-001/scenarios.json --output output/evaluation/ppo-bidir-dt03-bottom-seed0-001
 ```
 
-`--scenarios` 优先使用文件内全部案例，此时 `--episodes` 不参与选例。结果包含 `scenarios.json`、初值、逐步轨迹（含18束距离）、逐回合结果、汇总和首例图像。保存的场景还可通过Python接口 `reset(options={'scenario':case})` 重放；仅传 `state` 则使用居中基准场景。
+`--scenarios` 优先使用文件内全部案例，此时 `--episodes` 不参与选例。结果包含 `scenarios.json`、初值、逐步轨迹（含18束距离）、逐回合结果、汇总和首例图像。保存的场景还可通过Python接口 `reset(options={'scenario':case})` 重放；仅传 `state` 则使用底部基准场景。
 
 评估不打开实时窗口；训练窗口通过 `--render` 开启。评估也遵守10000步上限，Ctrl+C中断时只汇总完整回合，不生成完整实验的成功率汇总。显式改动物理配置需加 `--allow-config-change`，并在结果中标记。
 

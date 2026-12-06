@@ -86,7 +86,7 @@ def test_full_polygon_check_rejects_edge_crossing_in_a_nonconvex_world():
 
 
 def test_goal_and_initial_car_are_geometrically_legal():
-    for state in [[3.3,4.3,0,0,0], [0,-1.4,math.pi/2,0,0]]:
+    for state in [[3.3,4.3,0,0,0], [0,-6.,math.pi/2,0,0]]:
         assert assess_state(np.array(state), Scene.vertical(), EnvConfig())[0] is None
 
 
